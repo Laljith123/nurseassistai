@@ -488,15 +488,19 @@ def train_model() -> None:
     with model_path.open("wb") as file:
         pickle.dump(artifact, file)
 
-    # Dev metrics from student model on TF-IDF features
-    dev_tfidf_features = _combine_features(
-        selector_vectorizer.transform([e.transcript for e in dev_examples]), None
+    # Validation metrics. The final model was trained on train+dev, so it
+    # cannot be scored on dev; and dev must be vectorised with the vocabulary
+    # the scored model was trained with. (Earlier versions fed dev features
+    # from the selector vocabulary into the final model, whose columns mean
+    # different n-grams, which made validation F1 look like 0.14.) Train the
+    # same TF-IDF architecture on train only and score it on dev.
+    print("\n=== Validation: TF-IDF model trained on train only, scored on dev ===")
+    dev_probe = _train_mlp(
+        _combine_features(train_tfidf, None), _labels(train_examples, selected_set)
     )
-    student_dev_proba = _probabilities(final_mlp, dev_tfidf_features)
-    dev_selected_targets = _labels(dev_examples, selected_set)
     dev_metrics = _metric_summary(
-        dev_selected_targets,
-        _binary(student_dev_proba, threshold),
+        _labels(dev_examples, selected_set),
+        _binary(_probabilities(dev_probe, _combine_features(dev_tfidf, None)), threshold),
     )
 
     report = _training_report(
