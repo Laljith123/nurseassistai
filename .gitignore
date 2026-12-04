@@ -54,3 +54,7 @@ ml_pipeline.zip
 
 # Misc
 graphify-out/
+# Android release signing (written by CI from secrets; never commit)
+frontend/android/key.properties
+*.jks
+*.keystore

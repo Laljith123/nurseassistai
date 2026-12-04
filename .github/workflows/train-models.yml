@@ -18,23 +18,32 @@ on:
     - cron: '0 0 * * 0' # Run weekly on Sunday at midnight
 
 jobs:
+  # Decide whether there is anything new to learn from. The weekly schedule used
+  # to retrain on the same sample file every Sunday and publish an identical
+  # "update" that every phone then downloaded. Now a scheduled run only trains
+  # when the telemetry differs from what the current release was trained on.
   check-telemetry:
     runs-on: ubuntu-latest
     outputs:
       has_telemetry: ${{ steps.telemetry.outputs.has_telemetry }}
+      fingerprint: ${{ steps.telemetry.outputs.fingerprint }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check for telemetry data
+      - name: Check for new telemetry data
         id: telemetry
         run: |
-          if ls ml_pipeline/telemetry_drop/*.json 1> /dev/null 2>&1; then
-            echo "has_telemetry=true" >> $GITHUB_OUTPUT
-            echo "Found new implicit usage telemetry. Proceeding with continuous learning."
+          FINGERPRINT=$(find ml_pipeline/telemetry_drop -name '*.json' -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -c1-16)
+          COUNT=$(find ml_pipeline/telemetry_drop -name '*.json' -type f | wc -l)
+          LAST=$(python3 -c "import json;print(json.load(open('ml_pipeline/data/baseline_metrics.json')).get('telemetry_fingerprint',''))" 2>/dev/null || true)
+          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          if [ "$COUNT" -gt 0 ] && [ "$FINGERPRINT" != "$LAST" ]; then
+            echo "has_telemetry=true" >> "$GITHUB_OUTPUT"
+            echo "Found $COUNT telemetry file(s) not yet trained on. Proceeding with continuous learning."
           else
-            echo "has_telemetry=false" >> $GITHUB_OUTPUT
-            echo "No new usage telemetry found. Skipping training."
+            echo "has_telemetry=false" >> "$GITHUB_OUTPUT"
+            echo "No new telemetry since the last release ($COUNT file(s), fingerprint $FINGERPRINT). Skipping training."
           fi
 
   train-and-publish:
@@ -51,6 +60,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # needs every tag to pick the next free version number
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -98,7 +109,13 @@ jobs:
       - name: Generate mobile artifacts
         id: generate
         run: |
-          VERSION="nurse-nlp-v${{ github.run_number }}"
+          # Next number after the highest nurse-nlp-vN tag. Using the run number
+          # collided with old tags (nurse-nlp-v12 to v63 already exist from
+          # earlier experiments), so run 12 would have reused an old tag.
+          git fetch --tags --force --quiet
+          LAST=$(git tag -l 'nurse-nlp-v*' | sed -E 's/^nurse-nlp-v([0-9]+).*/\1/' | grep -E '^[0-9]+$' | sort -n | tail -1)
+          VERSION="nurse-nlp-v$(( ${LAST:-0} + 1 ))"
+          echo "Publishing $VERSION"
           echo "MODEL_VERSION=$VERSION" >> $GITHUB_ENV
           export MODEL_VERSION="$VERSION"
 
@@ -126,15 +143,14 @@ jobs:
           retention-days: 90
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.MODEL_VERSION }}
           name: Nursing language model ${{ env.MODEL_VERSION }}
           files: ml_pipeline/data/mobile_export/nurseassist-observation-model-${{ env.MODEL_VERSION }}.zip
           draft: false
           prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          make_latest: false  # keep the app release as "Latest" on GitHub
 
       - name: Update committed baseline for future regression checks
         run: |
@@ -149,6 +165,7 @@ jobs:
               "selected_labels": metrics["selection"]["labels"],
               "training_features": metrics.get("training_features", {"tfidf": True, "bioclinicalbert": False}),
               "source_model_version": "${{ env.MODEL_VERSION }}",
+              "telemetry_fingerprint": "${{ needs.check-telemetry.outputs.fingerprint }}",
           }
           Path("ml_pipeline/data/baseline_metrics.json").write_text(json.dumps(baseline, indent=2) + "\n")
           PYEOF

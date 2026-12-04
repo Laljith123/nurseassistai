@@ -1,10 +1,16 @@
 name: Build and Release Android APK
 
+# Push a tag like v1.2.0 to build a release APK and attach it to a GitHub
+# Release. Run it by hand (workflow_dispatch) to get a test APK as an artifact.
 on:
   workflow_dispatch:
   push:
     tags:
       - 'v*'
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
@@ -12,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    defaults:
+      run:
+        working-directory: ./frontend
 
     steps:
       - name: Checkout repository
@@ -30,34 +39,87 @@ jobs:
           cache: true
 
       - name: Get Flutter dependencies
-        working-directory: ./frontend
         run: flutter pub get
 
-      - name: Build Android Release APK
-        working-directory: ./frontend
+      - name: Analyze and test
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Work out version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            NAME="${GITHUB_REF#refs/tags/v}"
+          else
+            NAME="$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')"
+          fi
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          # The build number must always increase or Android refuses to install
+          # the update over the old app.
+          echo "number=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up release signing
+        # Without a stable signing key every CI build is signed with a new
+        # random debug key, so phones refuse to install it over the previous
+        # version and nurses would have to uninstall (and lose local data).
+        # Add these four repository secrets once to fix that for good:
+        #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+        #   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: flutter build apk --release --dart-define=HF_TOKEN="$HF_TOKEN"
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret. Building with a throwaway debug key; this APK cannot update an older install."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          cat > android/key.properties <<PROPS
+          storeFile=release.jks
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          PROPS
+
+      - name: Build Android Release APK
+        env:
+          TELEMETRY_RELAY_URL: ${{ secrets.TELEMETRY_RELAY_URL }}
+          TELEMETRY_APP_SECRET: ${{ secrets.TELEMETRY_APP_SECRET }}
+        shell: bash
+        run: |
+          DEFINES=()
+          if [ -n "$TELEMETRY_RELAY_URL" ]; then DEFINES+=(--dart-define=TELEMETRY_RELAY_URL="$TELEMETRY_RELAY_URL"); fi
+          if [ -n "$TELEMETRY_APP_SECRET" ]; then DEFINES+=(--dart-define=TELEMETRY_APP_SECRET="$TELEMETRY_APP_SECRET"); fi
+          # The on-device AI runtime ships for 64-bit ARM phones only, which is
+          # every Android phone from the last several years.
+          flutter build apk --release \
+            --target-platform android-arm64 \
+            --build-name "${{ steps.version.outputs.name }}" \
+            --build-number "${{ steps.version.outputs.number }}" \
+            "${DEFINES[@]}"
 
       - name: Prepare APK Release Artifact
         run: |
-          mkdir -p release-output
-          cp frontend/build/app/outputs/flutter-apk/app-release.apk release-output/NurseAssist-AI-release.apk
+          mkdir -p ../release-output
+          cp build/app/outputs/flutter-apk/app-release.apk "../release-output/NurseAssist-AI-${{ steps.version.outputs.name }}.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NurseAssist-AI-release-apk
-          path: release-output/NurseAssist-AI-release.apk
+          name: NurseAssist-AI-apk-${{ steps.version.outputs.name }}
+          path: release-output/*.apk
           retention-days: 30
 
       - name: Create or Update GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
-          files: release-output/NurseAssist-AI-release.apk
+          files: release-output/*.apk
           generate_release_notes: true
           draft: false
           prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
