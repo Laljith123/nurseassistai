@@ -17,6 +17,13 @@ on:
   schedule:
     - cron: '0 0 * * 0' # Run weekly on Sunday at midnight
 
+# One training run at a time. On 2026-12-04 a push to main and a manual run
+# trained side by side: both published a release (v11 and v12) and the
+# second one's baseline commit then conflicted with the first.
+concurrency:
+  group: train-models
+  cancel-in-progress: false
+
 jobs:
   # Decide whether there is anything new to learn from. The weekly schedule used
   # to retrain on the same sample file every Sunday and publish an identical
@@ -174,5 +181,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f ml_pipeline/data/baseline_metrics.json
           git diff --cached --quiet || git commit -m "Update observation model baseline to ${{ env.MODEL_VERSION }}"
-          git pull --rebase origin main
+          # If main moved on meanwhile, keep this run's baseline: it describes
+          # the model that was just released.
+          git pull --rebase -X theirs origin main
           git push
