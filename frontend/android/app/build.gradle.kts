@@ -36,7 +36,7 @@ android {
         applicationId = "com.example.frontend"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = 24 // flutter_gemma requires API 24+
+        minSdk = 30 // LiteRT-LM (.litertlm on-device AI) needs Android 11+ and arm64
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

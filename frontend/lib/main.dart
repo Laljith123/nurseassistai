@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_gemma/flutter_gemma.dart';
-import 'package:flutter_gemma_mediapipe/flutter_gemma_mediapipe.dart';
 
+import 'ai/ai_engine.dart';
 import 'providers/patient_provider.dart';
 import 'providers/settings_provider.dart';
 import 'screens/dashboard_screen.dart';
@@ -12,20 +10,20 @@ import 'services/local_nlp_service.dart';
 import 'services/local_db_service.dart';
 import 'services/telemetry_service.dart';
 import 'services/llm_service.dart';
+import 'services/api_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Flutter Gemma with MediaPipe engine (.task files)
-  await FlutterGemma.initialize(inferenceEngines: [MediaPipeEngine()]);
-
   final localNlpService = LocalNlpService();
-  final llmService = LlmService();
+  final aiEngine = AiEngine();
+  final llmService = LlmService(aiEngine);
   final modelManager = ModelManager(onModelUpdated: localNlpService.loadModels);
   await localNlpService.loadModels();
 
-  // Initialize the bundled Gemma 3 1B IT engine in background
-  llmService.initializeEngine();
+  // Load the on-device model in the background. The app is usable before it
+  // finishes (and with no model at all) through the offline parser.
+  aiEngine.initialize();
 
   final settingsProvider = SettingsProvider();
   await settingsProvider.loadFromPrefs();
@@ -39,7 +37,9 @@ void main() async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: modelManager),
+        ChangeNotifierProvider.value(value: aiEngine),
         ChangeNotifierProvider.value(value: llmService),
+        Provider(create: (_) => ApiService()),
         Provider.value(value: localNlpService),
         Provider.value(value: telemetryService),
         ChangeNotifierProvider.value(value: settingsProvider),
@@ -110,28 +110,28 @@ class _NurseAssistAppState extends State<NurseAssistApp>
               onSurface: Color(0xFF0F172A),
             ),
             useMaterial3: true,
-            textTheme: GoogleFonts.outfitTextTheme(ThemeData.light().textTheme)
+            textTheme: ThemeData.light().textTheme
                 .copyWith(
-                  displayLarge: GoogleFonts.outfit(
+                  displayLarge: TextStyle(
                     fontWeight: FontWeight.w800,
                     letterSpacing: -1.0,
                     color: const Color(0xFF0F172A),
                   ),
-                  displayMedium: GoogleFonts.outfit(
+                  displayMedium: TextStyle(
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
                     color: const Color(0xFF0F172A),
                   ),
-                  titleLarge: GoogleFonts.outfit(
+                  titleLarge: TextStyle(
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.2,
                     color: const Color(0xFF0F172A),
                   ),
-                  bodyLarge: GoogleFonts.outfit(
+                  bodyLarge: TextStyle(
                     letterSpacing: 0.2,
                     color: const Color(0xFF334155),
                   ),
-                  bodyMedium: GoogleFonts.outfit(
+                  bodyMedium: TextStyle(
                     letterSpacing: 0.1,
                     color: const Color(0xFF334155),
                   ),
@@ -194,28 +194,28 @@ class _NurseAssistAppState extends State<NurseAssistApp>
               onSurface: Color(0xFFF1F5F9),
             ),
             useMaterial3: true,
-            textTheme: GoogleFonts.outfitTextTheme(ThemeData.dark().textTheme)
+            textTheme: ThemeData.dark().textTheme
                 .copyWith(
-                  displayLarge: GoogleFonts.outfit(
+                  displayLarge: TextStyle(
                     fontWeight: FontWeight.w800,
                     letterSpacing: -1.0,
                     color: const Color(0xFFF8FAFC),
                   ),
-                  displayMedium: GoogleFonts.outfit(
+                  displayMedium: TextStyle(
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
                     color: const Color(0xFFF8FAFC),
                   ),
-                  titleLarge: GoogleFonts.outfit(
+                  titleLarge: TextStyle(
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.2,
                     color: const Color(0xFFF8FAFC),
                   ),
-                  bodyLarge: GoogleFonts.outfit(
+                  bodyLarge: TextStyle(
                     letterSpacing: 0.2,
                     color: const Color(0xFFCBD5E1),
                   ),
-                  bodyMedium: GoogleFonts.outfit(
+                  bodyMedium: TextStyle(
                     letterSpacing: 0.1,
                     color: const Color(0xFFCBD5E1),
                   ),

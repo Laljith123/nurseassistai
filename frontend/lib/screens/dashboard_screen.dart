@@ -9,6 +9,9 @@ import '../widgets/charts/vital_history_charts.dart';
 import '../widgets/patient_score_tab.dart';
 import '../services/model_manager.dart';
 import '../services/llm_service.dart';
+import '../ai/ai_engine.dart';
+import '../widgets/ai_model_picker.dart';
+import '../widgets/ai_status_banner.dart';
 import '../services/api_service.dart';
 import 'dart:ui';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -73,32 +76,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(height: 12),
                 const ModelManagementWidget(),
                 const SizedBox(height: 12),
-                Consumer<LlmService>(
-                  builder: (context, llm, _) {
-                    final String llmStatus;
-                    final Color statusColor;
-                    if (llm.isReady) {
-                      llmStatus = 'Gemma 3 1B: ready';
-                      statusColor = Colors.green;
-                    } else if (llm.isInitializing) {
-                      llmStatus = 'Gemma 3 1B: ${llm.statusMessage}';
-                      statusColor = Colors.orange;
-                    } else if (llm.errorMessage != null) {
-                      llmStatus = 'Gemma 3 1B: ${llm.errorMessage}';
-                      statusColor = Colors.red;
-                    } else {
-                      llmStatus = llm.statusMessage;
-                      statusColor = Colors.grey;
-                    }
-                    return Text(
-                      llmStatus,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: statusColor,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    );
-                  },
+                Consumer<AiEngine>(
+                  builder: (context, engine, _) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.memory_rounded),
+                    title: Text('Assistant model: ${engine.selectedOption.name}'),
+                    subtitle: Text(engine.statusLabel),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => AiModelPicker.show(context),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 const Divider(),
@@ -371,6 +357,7 @@ class _DashboardContent extends StatelessWidget {
                 child:
                     Column(
                           children: const [
+                            AiStatusBanner(),
                             ClinicalChangeBanner(),
                             Expanded(child: ChatInterface()),
                           ],
@@ -426,7 +413,12 @@ class _DashboardContent extends StatelessWidget {
                 Expanded(
                   child: TabBarView(
                     children: [
-                      const ChatInterface().animate().fadeIn(duration: 300.ms),
+                      const Column(
+                        children: [
+                          AiStatusBanner(),
+                          Expanded(child: ChatInterface()),
+                        ],
+                      ).animate().fadeIn(duration: 300.ms),
                       Column(
                         children: const [
                           ClinicalChangeBanner(),

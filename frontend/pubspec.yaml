@@ -1,5 +1,5 @@
 name: frontend
-description: "A new Flutter project."
+description: "NurseAssist AI: an offline, on-device charting assistant for nurses."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -19,7 +19,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.1.0+2
 
 environment:
-  sdk: ^3.9.2
+  # flutter_edge_ai (on-device Gemma 4) needs Dart 3.12 / Flutter 3.44 or newer.
+  sdk: ">=3.12.0 <4.0.0"
+  flutter: ">=3.44.0"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -33,12 +35,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   fl_chart: ^1.2.0
   http: ^1.2.1
-  web_socket_channel: ^3.0.0
   flutter_markdown_plus: ^1.0.0
   speech_to_text: ^7.0.0
   permission_handler: 11.3.1
   provider: ^6.1.5+1
-  google_fonts: ^8.1.0
   sqflite: ^2.4.2
   path_provider: ^2.1.5
   connectivity_plus: ^7.3.1
@@ -47,12 +47,12 @@ dependencies:
   crypto: ^3.0.6
   sqflite_common_ffi: ^2.3.7+1
   sqflite_common_ffi_web: ^1.0.2
-  flutter_gemma: ^1.5.2
-  flutter_gemma_mediapipe: ^1.0.0
   shared_preferences: ^2.5.2
+  # On-device AI runtime (formerly flutter_gemma) and its LiteRT-LM engine,
+  # which runs Gemma 4 / Qwen3 .litertlm models fully offline.
+  flutter_edge_ai: ^2.8.0
+  flutter_edge_ai_litertlm: ^1.22.2
   flutter_animate: ^4.5.2
-  background_downloader: ^9.5.7
-  google_generative_ai: ^0.4.7
 
 dev_dependencies:
   flutter_test:
@@ -86,7 +86,6 @@ flutter:
 
   assets:
     - assets/dictionary/clinical_terms.json
-    - assets/models/
     # Exported NLP models are installed atomically from GitHub Releases. The
   # clinical command parser works without them, so the app remains usable on a
   # first offline launch instead of declaring missing build-time assets.
