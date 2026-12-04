@@ -54,6 +54,7 @@ dependencies:
   flutter_edge_ai_litertlm: ^1.22.2
   flutter_animate: ^4.5.2
   file_picker: ^13.4.1
+  background_downloader: ^9.5.8
 
 dev_dependencies:
   flutter_test:

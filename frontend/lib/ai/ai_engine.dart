@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:background_downloader/background_downloader.dart' as bd;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
@@ -229,6 +230,7 @@ class AiEngine extends ChangeNotifier {
     _error = null;
     _setStatus(AiEngineStatus.downloading);
     try {
+      await _prepareBackgroundDownload(option);
       await FlutterEdgeAi.installModelFromCatalog(option.variant)
           .withProgress((percent) {
             if (percent != _downloadPercent) {
@@ -263,6 +265,56 @@ class AiEngine extends ChangeNotifier {
       _cancelToken = null;
     }
   }
+
+  /// The download runs in the operating system's own downloader (iOS
+  /// background URLSession, Android WorkManager), so it keeps going when the
+  /// nurse leaves the app or locks the phone. A notification says when it is
+  /// done or if it failed. On Android it runs as a foreground service with a
+  /// progress notification, which lifts the 9-minute background limit.
+  static Future<void> _prepareBackgroundDownload(AiModelOption option) async {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
+    try {
+      final downloader = bd.FileDownloader();
+      final permission = await downloader.permissions
+          .request(bd.PermissionType.notifications)
+          .timeout(
+            const Duration(seconds: 15),
+            onTimeout: () => bd.PermissionStatus.requestError,
+          );
+      if (permission != bd.PermissionStatus.granted) {
+        debugPrint('Notifications not allowed; download still continues.');
+      }
+      if (Platform.isAndroid) {
+        await downloader.configure(
+          androidConfig: [(bd.Config.runInForeground, bd.Config.always)],
+        );
+      }
+      // flutter_edge_ai puts model downloads in this group. With
+      // foreground left unset it configures no notification of its own, so
+      // these are the ones the nurse sees.
+      downloader.configureNotificationForGroup(
+        _downloadGroup,
+        running: bd.TaskNotification(
+          'Downloading ${option.name} AI',
+          'You can leave the app. {progress}',
+        ),
+        complete: const bd.TaskNotification(
+          'NurseAssist AI is ready',
+          'The download finished. Open the app to start using the assistant offline.',
+        ),
+        error: const bd.TaskNotification(
+          'AI download did not finish',
+          'Open NurseAssist to try again (Wi-Fi recommended).',
+        ),
+        progressBar: true,
+      );
+    } catch (e) {
+      debugPrint('Background download setup skipped: $e');
+    }
+  }
+
+  /// SmartDownloader.downloadGroup in flutter_edge_ai.
+  static const _downloadGroup = 'smart_downloads';
 
   void cancelDownload() => _cancelToken?.cancel('Cancelled by nurse');
 
