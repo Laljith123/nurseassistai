@@ -13,15 +13,55 @@ base synthetic dataset for continual reinforcement learning.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pickle
 import sys
-import uuid
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import settings
 from scripts.synur_dataset import SynurExample
+
+
+def _parse_labels(raw) -> list[str]:
+    """Labels arrive as a list, or as a JSON-encoded list string (the app
+    stores them that way in its SQLite telemetry_queue)."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(raw, list):
+        return []
+    return [label for label in raw if isinstance(label, str) and label.strip()]
+
+
+def telemetry_event_to_example(log) -> SynurExample | None:
+    """Convert one telemetry event into a training example.
+
+    Accepts both the documented shape ``{"transcript", "accepted_labels"}`` and
+    the shape the app actually uploads, which is a raw ``telemetry_queue`` row:
+    ``{"redacted_transcript", "accepted_labels": "<json list>", ...}``. Before
+    this, every real event from the app was silently skipped.
+    """
+    if not isinstance(log, dict):
+        return None
+    transcript = log.get("transcript") or log.get("redacted_transcript")
+    if not transcript or not isinstance(transcript, str):
+        return None
+    accepted_labels = _parse_labels(log.get("accepted_labels", []))
+    observations = tuple({"name": label, "value": "Present"} for label in accepted_labels)
+    # A content hash keeps identifiers stable between runs, so retraining on the
+    # same data gives the same split and the same model.
+    digest = hashlib.sha256(
+        (transcript + "|" + ",".join(sorted(accepted_labels))).encode("utf-8")
+    ).hexdigest()[:12]
+    return SynurExample(
+        identifier=f"telemetry-{digest}",
+        transcript=transcript,
+        observations=observations,
+    )
 
 
 def ingest_telemetry_directory(drop_dir: Path, output_path: Path) -> int:
@@ -32,7 +72,7 @@ def ingest_telemetry_directory(drop_dir: Path, output_path: Path) -> int:
 
     examples: list[SynurExample] = []
     
-    for file_path in drop_dir.glob("*.json"):
+    for file_path in sorted(drop_dir.glob("*.json")):
         try:
             data = json.loads(file_path.read_text(encoding="utf-8"))
             # Expecting a format like:
@@ -48,24 +88,9 @@ def ingest_telemetry_directory(drop_dir: Path, output_path: Path) -> int:
                 continue
 
             for log in logs:
-                transcript = log.get("transcript")
-                accepted_labels = log.get("accepted_labels", [])
-                
-                if not transcript or not isinstance(transcript, str):
-                    continue
-                
-                # Convert into SYNUR observation format
-                observations = tuple(
-                    {"name": label, "value": "Present"}
-                    for label in accepted_labels
-                )
-                
-                example = SynurExample(
-                    identifier=f"telemetry-{uuid.uuid4().hex[:8]}",
-                    transcript=transcript,
-                    observations=observations
-                )
-                examples.append(example)
+                example = telemetry_event_to_example(log)
+                if example is not None:
+                    examples.append(example)
         except Exception as error:
             print(f"Error parsing telemetry file {file_path.name}: {error}")
 

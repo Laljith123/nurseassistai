@@ -1,7 +1,11 @@
 name: Validate Observation Model (PR)
 
+# Retraining takes about an hour, so this runs only when it is worth it:
+# - draft PRs are skipped (it runs once the PR is marked ready for review),
+# - a new push cancels the run for the older commit of the same PR.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
     paths:
@@ -15,10 +19,18 @@ on:
       - 'ml_pipeline/requirements.txt'
       - 'ml_pipeline/data/baseline_metrics.json'
       - '.github/workflows/validate-pr.yml'
+  # Run by hand to check a branch's model scores without releasing anything.
+  workflow_dispatch:
+
+concurrency:
+  group: validate-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
@@ -67,7 +79,7 @@ jobs:
 
       - name: Generate mobile export
         env:
-          MODEL_VERSION: "pr-${{ github.event.pull_request.number }}-${{ github.run_number }}"
+          MODEL_VERSION: "pr-${{ github.event.pull_request.number || 'manual' }}-${{ github.run_number }}"
         run: |
           echo "MODEL_VERSION=$MODEL_VERSION" >> $GITHUB_ENV
           python ml_pipeline/scripts/export_mobile_models.py
@@ -80,7 +92,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pr-${{ github.event.pull_request.number }}-observation-model
+          name: pr-${{ github.event.pull_request.number || 'manual' }}-observation-model
           path: |
             ml_pipeline/data/clinical_observation_model.pkl
             ml_pipeline/data/clinical_observation_metrics.json

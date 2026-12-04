@@ -1,0 +1,44 @@
+name: Flutter app checks
+
+# Runs on every pull request and push to main that touches the app, so a broken
+# build is caught before a release tag is pushed.
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/flutter-ci.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/flutter-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: flutter-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        # Infos (style hints) are reported but don't fail the build; warnings and errors do.
+        run: flutter analyze --no-fatal-infos
+
+      - name: Unit tests
+        run: flutter test

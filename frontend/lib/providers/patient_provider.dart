@@ -1,76 +1,32 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ai/assistant_service.dart';
+import '../clinical/pending_entry.dart';
+import '../clinical/tag_suggester.dart';
 import '../models/types.dart';
 import '../services/api_service.dart';
-import '../services/clinical_command_parser.dart';
-import '../services/llm_service.dart';
-import '../services/local_nlp_service.dart';
-import '../services/terminology_service.dart';
+import '../services/telemetry_service.dart';
 
-/// A validated charting proposal that requires a nurse's explicit approval.
-class ClinicalRecordProposal {
-  const ClinicalRecordProposal({
-    required this.patientId,
-    required this.patientName,
-    required this.chatSessionId,
-    required this.command,
-    required this.sourceText,
-    required this.interpreter,
-    required this.createdAt,
-  });
-
-  final String patientId;
-  final String patientName;
-  final String chatSessionId;
-  final ClinicalCommand command;
-  final String sourceText;
-  final String interpreter;
-  final DateTime createdAt;
-
-  String get summary {
-    if (command.action == ClinicalAction.recordVitals) {
-      return command.vitals.map((v) => v.displayValue).join(', ');
-    }
-    if (command.action == ClinicalAction.recordNote) {
-      return command.noteText ?? sourceText;
-    }
-    if (command.action == ClinicalAction.recordMedication) {
-      return command.medications
-          .map(
-            (m) => '${m.name} ${m.dose ?? ''} ${m.route ?? ''} (${m.status})'
-                .trim(),
-          )
-          .join(', ');
-    }
-    if (command.action == ClinicalAction.batchRecord) {
-      final parts = <String>[];
-      if (command.vitals.isNotEmpty) {
-        parts.add(
-          'Vitals: ${command.vitals.map((v) => v.displayValue).join(', ')}',
-        );
-      }
-      if (command.medications.isNotEmpty) {
-        parts.add(
-          'Meds: ${command.medications.map((m) => '${m.name} ${m.dose ?? ''} ${m.route ?? ''} (${m.status})'.trim()).join(', ')}',
-        );
-      }
-      if (command.noteText != null) {
-        parts.add('Note: ${command.noteText}');
-      }
-      return parts.join(' | ');
-    }
-    return '';
-  }
-}
-
-/// Coordinates the clinical command path. An on-device LLM interprets normal
-/// nurse language; deterministic code only validates output and accesses the
-/// local record store.
+/// App state for the selected patient: their chats, chart data, and the
+/// entries the assistant has staged for the nurse to confirm.
 class PatientProvider with ChangeNotifier {
-  final ApiService _apiService = ApiService();
-  final LocalNlpService _nlpService;
-  final TerminologyService _terminologyService = TerminologyService();
-  LlmService? _llmService;
+  PatientProvider({
+    required ApiService api,
+    required AssistantService assistant,
+    TelemetryService? telemetry,
+  }) : _apiService = api,
+       _assistant = assistant,
+       _telemetry = telemetry {
+    SharedPreferences.getInstance().then((p) {
+      _autoSave = p.getBool('auto_save_entries') ?? false;
+    });
+    loadPatients();
+  }
+
+  final ApiService _apiService;
+  final AssistantService _assistant;
+  final TelemetryService? _telemetry;
 
   final List<Patient> _patients = [];
   Patient? _selectedPatient;
@@ -79,9 +35,12 @@ class PatientProvider with ChangeNotifier {
   final List<ChatSession> _chatSessions = [];
   ChatSession? _activeChatSession;
   List<Map<String, dynamic>> _vitalHistory = [];
-  ClinicalRecordProposal? _pendingProposal;
+  final List<PendingEntry> _pending = [];
   bool _isLoading = false;
   bool _isResponding = false;
+  String _streamingReply = '';
+  bool _autoSave = false;
+  int _chartVersion = 0;
 
   List<Patient> get patients => List.unmodifiable(_patients);
   Patient? get selectedPatient => _selectedPatient;
@@ -93,16 +52,27 @@ class PatientProvider with ChangeNotifier {
   bool get isResponding => _isResponding;
   List<Map<String, dynamic>> get vitalHistory =>
       List.unmodifiable(_vitalHistory);
-  ClinicalRecordProposal? get pendingProposal => _pendingProposal;
   ApiService get apiService => _apiService;
+  AssistantService get assistant => _assistant;
 
-  PatientProvider(this._nlpService) {
-    _terminologyService.loadDictionary();
-    loadPatients();
-  }
+  /// Entries waiting for the nurse's "Save".
+  List<PendingEntry> get pendingEntries => List.unmodifiable(_pending);
 
-  void setLlmService(LlmService service) {
-    _llmService = service;
+  /// The reply as it streams in, before it is final.
+  String get streamingReply => _streamingReply;
+
+  /// Bumped whenever charted data changes, so notes/graph screens reload.
+  int get chartVersion => _chartVersion;
+
+  /// When on, staged entries save immediately (the old behaviour). Off by
+  /// default: a nurse confirms what goes into the record.
+  bool get autoSave => _autoSave;
+  set autoSave(bool value) {
+    _autoSave = value;
+    SharedPreferences.getInstance().then(
+      (p) => p.setBool('auto_save_entries', value),
+    );
+    notifyListeners();
   }
 
   Future<void> loadPatients() async {
@@ -148,7 +118,7 @@ class PatientProvider with ChangeNotifier {
     final patientId = patient.id;
     _selectedPatient = patient;
     _currentMetrics = null;
-    _pendingProposal = null;
+    _pending.clear();
     _messages.clear();
     _chatSessions.clear();
     _activeChatSession = null;
@@ -222,7 +192,6 @@ class PatientProvider with ChangeNotifier {
       await _apiService.createChatSession(patient.id, title: 'New chat'),
     );
     if (_selectedPatient?.id != patient.id) return;
-    _pendingProposal = null;
     _chatSessions.insert(0, session);
     _activeChatSession = session;
     _messages.clear();
@@ -234,7 +203,6 @@ class PatientProvider with ChangeNotifier {
     if (patient == null || session.patientId != patient.id || _isResponding) {
       return;
     }
-    _pendingProposal = null;
     _activeChatSession = session;
     _messages.clear();
     notifyListeners();
@@ -306,10 +274,41 @@ class PatientProvider with ChangeNotifier {
     await _apiService.updatePatient(patient.id, name, details);
     final index = _patients.indexWhere((p) => p.id == patient.id);
     if (index != -1) {
-      _patients[index] = _patients[index].copyWith(name: name, details: details);
+      _patients[index] = _patients[index].copyWith(
+        name: name,
+        details: details,
+      );
       _selectedPatient = _patients[index];
       notifyListeners();
     }
+  }
+
+  Future<void> _applyPatientDetails(
+    String patientId,
+    Map<String, Object?> fields,
+  ) async {
+    final name = fields['name']?.toString();
+    final parts = name?.split(RegExp(r'\s+')) ?? const <String>[];
+    final updated = await _apiService.updatePatientFields(patientId, {
+      if (name != null) ...{
+        'name': name,
+        'first_name': parts.first,
+        'last_name': parts.length > 1 ? parts.sublist(1).join(' ') : '',
+      },
+      if (fields['age'] != null) 'age': fields['age'],
+      if (fields['gender'] != null) 'gender': fields['gender'],
+      if (fields['bed'] != null) ...{
+        'bed': fields['bed'],
+        'room': fields['bed'],
+      },
+      if (fields['diagnosis'] != null) 'primary_diagnosis': fields['diagnosis'],
+    });
+    if (updated == null) return;
+    final patient = Patient.fromJson(updated);
+    final index = _patients.indexWhere((p) => p.id == patientId);
+    if (index != -1) _patients[index] = patient;
+    if (_selectedPatient?.id == patientId) _selectedPatient = patient;
+    notifyListeners();
   }
 
   Future<void> deletePatient() async {
@@ -370,24 +369,32 @@ class PatientProvider with ChangeNotifier {
   void cancelResponding() {
     _cancelRequested = true;
     _isResponding = false;
+    _streamingReply = '';
     notifyListeners();
   }
 
   Future<void> sendMessage(String message) async {
     final patient = _selectedPatient;
     final chatSession = _activeChatSession;
-    if (patient == null || chatSession == null || _isResponding) return;
+    final text = message.trim();
+    if (patient == null ||
+        chatSession == null ||
+        _isResponding ||
+        text.isEmpty) {
+      return;
+    }
 
-    // A proposal is intentionally short-lived. Sending a new message discards
-    // an unsigned proposal instead of leaving a stale chart action available.
-    _pendingProposal = null;
     _isResponding = true;
     _cancelRequested = false;
+    _streamingReply = '';
+    final recent = _messages.length > 6
+        ? _messages.sublist(_messages.length - 6)
+        : List<ChatMessage>.of(_messages);
     final userMessage = ChatMessage(
       id: 'user_${DateTime.now().microsecondsSinceEpoch}',
       sessionId: chatSession.id,
       role: 'user',
-      content: message,
+      content: text,
       timestamp: DateTime.now(),
     );
     _messages.add(userMessage);
@@ -402,241 +409,237 @@ class PatientProvider with ChangeNotifier {
         content: userMessage.content,
         createdAt: userMessage.timestamp,
       );
+      if (_messages.length == 1) await _autoTitle(chatSession, text);
 
-      // Auto-assign title for a new chat
-      if (_messages.length == 1) {
-        String newTitle = message.trim();
-        if (newTitle.length > 20) {
-          newTitle = '${newTitle.substring(0, 20)}...';
-        }
-        await _apiService.updateChatSessionTitle(chatSession.id, newTitle);
-        final updatedSession = chatSession.copyWith(title: newTitle);
-        if (_activeChatSession?.id == chatSession.id) {
-          _activeChatSession = updatedSession;
-        }
-        // Update the session list so the sidebar redraws
-        final index = _chatSessions.indexWhere((s) => s.id == chatSession.id);
-        if (index != -1) {
-          _chatSessions[index] = updatedSession;
-        }
-      }
-
-      final observationHints = _nlpService.predictClinicalObservations(message);
-      final patientMemory = _formatPatientMemory(
-        await _apiService.getPatientMemory(patient.id),
-      );
-
-      // 1. Ask LLM to classify intent, extract data, and generate reply
-      final aiJsonResponse = await _llmService?.generateClinicalCommand(
-        message,
-        observationHints: observationHints,
-        patientMemory: patientMemory,
-      );
-
-      if (_cancelRequested) return;
-
-      // 2. Parse LLM JSON
-      var command = aiJsonResponse != null && aiJsonResponse.isNotEmpty
-          ? ClinicalCommandParser.fromAiJson(aiJsonResponse)
-          : null;
-
-      // 3. Regex Fallback if LLM fails
-      if (command == null) {
-        debugPrint('LLM failed to output valid JSON. Falling back to deterministic parser.');
-        command = ClinicalCommandParser.parse(message);
-      }
-
-      final response = await _respondToCommand(
+      final turn = await _assistant.respond(
         patient: patient,
-        message: message,
-        command: command,
-        observationHints: observationHints,
-        interpreter: aiJsonResponse != null ? 'on-device AI conversational' : 'offline fallback',
-        chatSessionId: chatSession.id,
-        patientMemory: patientMemory,
+        message: text,
+        recent: recent,
+        onPartial: (partial) {
+          if (_cancelRequested) return;
+          _streamingReply = partial;
+          notifyListeners();
+        },
       );
-
       if (_cancelRequested) return;
 
-      // Do not write a response against a patient that was switched during a
-      // slow optional LLM call. The action itself is already tied to the
-      // originally selected patient and has been stored locally.
+      final stillHere =
+          _selectedPatient?.id == patient.id &&
+          _activeChatSession?.id == chatSession.id;
       final assistantMessage = ChatMessage(
         id: 'assistant_${DateTime.now().microsecondsSinceEpoch}',
         sessionId: chatSession.id,
         role: 'assistant',
-        content: response,
+        content: turn.reply,
         timestamp: DateTime.now(),
-        observationHints: observationHints.map((hint) => hint.name).toList(),
+        data: {
+          if (!turn.usedModel) 'offline': true,
+          if (turn.toolsUsed.isNotEmpty) 'tools': turn.toolsUsed,
+        },
       );
-      if (_selectedPatient?.id == patient.id &&
-          _activeChatSession?.id == chatSession.id) {
-        _messages.add(assistantMessage);
-      }
+      if (stillHere) _messages.add(assistantMessage);
       await _apiService.saveChatMessage(
         id: assistantMessage.id,
         patientId: patient.id,
         sessionId: chatSession.id,
         role: assistantMessage.role,
         content: assistantMessage.content,
+        data: assistantMessage.data,
         createdAt: assistantMessage.timestamp,
       );
+
+      if (turn.staged.isNotEmpty) {
+        if (_autoSave) {
+          await _commit(patient.id, turn.staged, sourceText: text);
+        } else if (stillHere) {
+          _pending
+            ..clear()
+            ..addAll(turn.staged);
+          _pendingSource = text;
+        }
+      }
     } catch (error, stackTrace) {
       if (_cancelRequested) return;
-      debugPrint('Error processing command: $error\n$stackTrace');
-      final errorMessage = ChatMessage(
-        id: 'assistant_${DateTime.now().microsecondsSinceEpoch}',
-        sessionId: chatSession.id,
-        role: 'assistant',
-        content: 'I could not save that local record. Please try again.',
-        timestamp: DateTime.now(),
-      );
+      debugPrint('Error processing message: $error\n$stackTrace');
       if (_selectedPatient?.id == patient.id &&
           _activeChatSession?.id == chatSession.id) {
-        _messages.add(errorMessage);
+        _messages.add(
+          ChatMessage(
+            id: 'assistant_${DateTime.now().microsecondsSinceEpoch}',
+            sessionId: chatSession.id,
+            role: 'assistant',
+            content:
+                "Sorry, something went wrong on my side. Nothing was "
+                'saved. Please try again.',
+            timestamp: DateTime.now(),
+          ),
+        );
       }
     } finally {
       _isResponding = false;
       _cancelRequested = false;
+      _streamingReply = '';
       notifyListeners();
     }
   }
 
-  Future<String> _respondToCommand({
-    required Patient patient,
-    required String message,
-    required ClinicalCommand command,
-    required List<ClinicalObservation> observationHints,
-    required String interpreter,
-    required String chatSessionId,
-    required String patientMemory,
-  }) async {
-    switch (command.action) {
-      case ClinicalAction.recordVitals:
-        _stageProposal(
-          patient: patient,
-          command: command,
-          sourceText: message,
-          interpreter: interpreter,
-          chatSessionId: chatSessionId,
-        );
-        await confirmPendingProposal(autoCommit: true);
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'Recorded vitals for ${patient.name}.';
+  String _pendingSource = '';
 
-      case ClinicalAction.queryVitals:
-        if (command.replyText != null && command.replyText!.isNotEmpty) {
-          return command.replyText!;
-        }
-        return _vitalsResponse(patient);
+  Future<void> _autoTitle(ChatSession session, String text) async {
+    var title = text.replaceAll(RegExp(r'\s+'), ' ');
+    if (title.length > 32) title = '${title.substring(0, 32)}…';
+    await _apiService.updateChatSessionTitle(session.id, title);
+    final updated = session.copyWith(title: title);
+    if (_activeChatSession?.id == session.id) _activeChatSession = updated;
+    final index = _chatSessions.indexWhere((s) => s.id == session.id);
+    if (index != -1) _chatSessions[index] = updated;
+  }
 
-      case ClinicalAction.queryTrends:
-        if (command.replyText != null && command.replyText!.isNotEmpty) {
-          return command.replyText!;
-        }
-        return _trendsResponse(patient);
+  void removePending(PendingEntry entry) {
+    _pending.removeWhere((e) => e.id == entry.id);
+    notifyListeners();
+  }
 
-      case ClinicalAction.recordMedication:
-        _stageProposal(
-          patient: patient,
-          command: command,
-          sourceText: message,
-          interpreter: interpreter,
-          chatSessionId: chatSessionId,
-        );
-        await confirmPendingProposal(autoCommit: true);
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'Recorded medication for ${patient.name}.';
-
-      case ClinicalAction.recordNote:
-        _stageProposal(
-          patient: patient,
-          command: command,
-          sourceText: message,
-          interpreter: interpreter,
-          chatSessionId: chatSessionId,
-        );
-        await confirmPendingProposal(autoCommit: true);
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'Recorded nursing observation for ${patient.name}.';
-
-      case ClinicalAction.batchRecord:
-        _stageProposal(
-          patient: patient,
-          command: command,
-          sourceText: message,
-          interpreter: interpreter,
-          chatSessionId: chatSessionId,
-        );
-        await confirmPendingProposal(autoCommit: true);
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'Recorded batch entry for ${patient.name}.';
-
-      case ClinicalAction.queryMedications:
-        if (command.replyText != null && command.replyText!.isNotEmpty) {
-          return command.replyText!;
-        }
-        return _medicationsResponse(patient);
-
-      case ClinicalAction.summarize:
-        if (command.replyText != null && command.replyText!.isNotEmpty) {
-          return command.replyText!;
-        }
-        return _buildFallbackSummary(patient);
-
-      case ClinicalAction.greeting:
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'Hello! I\'m NurseAssist, your clinical charting assistant. How can I help you today?';
-
-      case ClinicalAction.help:
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'I can help you record vitals, medications, and nursing notes. You can also ask me to summarize a patient or query their history.';
-
-      case ClinicalAction.cancel:
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'No new record was created.';
-
-      case ClinicalAction.conversation:
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'I\'m not sure how to help with that. Try asking me to record vitals, medications, or notes.';
-
-      case ClinicalAction.custom:
-        final customCommand = ClinicalCommand(
-          action: ClinicalAction.recordNote, // Map custom intents to notes locally
-          customActionName: command.customActionName,
-          noteCategory: 'custom_intent_log',
-          noteText: 'Custom Action Extracted: ${command.customActionName}\nOriginal text: $message',
-          recordedAt: command.recordedAt,
-          replyText: command.replyText,
-        );
-        _stageProposal(
-          patient: patient,
-          command: customCommand,
-          sourceText: message,
-          interpreter: interpreter,
-          chatSessionId: chatSessionId,
-        );
-        await confirmPendingProposal(autoCommit: true);
-        return (command.replyText?.isNotEmpty == true)
-            ? command.replyText!
-            : 'Recorded custom interaction for ${patient.name}.';
-
-      case ClinicalAction.unknown:
-        if (command.replyText?.isNotEmpty == true) return command.replyText!;
-        final hintNames = observationHints.map((h) => h.name).join(', ');
-        if (hintNames.isNotEmpty) {
-          return "I've noted some observations ($hintNames). Would you like me to document these as a nursing note for ${patient.name}?";
-        }
-        return "I hear you. Would you like me to record vitals, log a medication, or document an observation for ${patient.name}?";
+  void updatePending(PendingEntry entry) {
+    final i = _pending.indexWhere((e) => e.id == entry.id);
+    if (i != -1) {
+      _pending[i] = entry;
+      notifyListeners();
     }
+  }
+
+  Future<void> discardPending() async {
+    if (_pending.isEmpty) return;
+    try {
+      await _apiService.submitIntentFeedback(_pendingSource, 'rejected');
+    } catch (_) {}
+    _pending.clear();
+    notifyListeners();
+  }
+
+  /// Saves every staged entry to the local record.
+  Future<bool> savePending() async {
+    final patient = _selectedPatient;
+    if (patient == null || _pending.isEmpty) return false;
+    final entries = List<PendingEntry>.of(_pending);
+    try {
+      await _commit(patient.id, entries, sourceText: _pendingSource);
+      _pending.clear();
+      final session = _activeChatSession;
+      if (session != null) {
+        await _appendAssistantMessage(
+          patient.id,
+          'Saved ✓ ${entries.map((e) => switch (e.kind) {
+            PendingEntryKind.note => 'note',
+            PendingEntryKind.patient => 'patient details',
+            _ => e.summaryForModel,
+          }).join(' · ')}',
+          sessionId: session.id,
+          data: {'saved': true},
+        );
+      }
+      notifyListeners();
+      return true;
+    } catch (error, stackTrace) {
+      debugPrint('Saving entries failed: $error\n$stackTrace');
+      return false;
+    }
+  }
+
+  Future<void> _commit(
+    String patientId,
+    List<PendingEntry> entries, {
+    required String sourceText,
+  }) async {
+    for (final p in entries.where((e) => e.kind == PendingEntryKind.patient)) {
+      await _applyPatientDetails(patientId, p.patientFields);
+    }
+    // Vitals keep the time the nurse said they were taken ("obs at 8").
+    final vitalsByTime = <DateTime?, List<PendingEntry>>{};
+    for (final v in entries.where((e) => e.kind == PendingEntryKind.vital)) {
+      vitalsByTime.putIfAbsent(v.recordedAt, () => []).add(v);
+    }
+    for (final group in vitalsByTime.entries) {
+      await _apiService.recordVitals(
+        patientId,
+        [
+          for (final v in group.value)
+            {
+              'type': v.vitalType!.key,
+              'value': v.value,
+              'unit': v.vitalType!.unit,
+            },
+        ],
+        sourceText: sourceText,
+        recordedAt: group.key,
+      );
+    }
+    for (final m in entries.where(
+      (e) => e.kind == PendingEntryKind.medication,
+    )) {
+      await _apiService.recordMedication(
+        patientId,
+        name: m.medName!,
+        dose: m.dose,
+        route: m.route,
+        status: m.medStatus ?? 'given',
+        sourceText: sourceText,
+        recordedAt: m.recordedAt,
+      );
+    }
+    for (final n in entries.where((e) => e.kind == PendingEntryKind.note)) {
+      await _apiService.recordNursingNote(
+        patientId,
+        content: n.noteText!,
+        sourceText: sourceText,
+        category: n.noteCategory ?? 'nursing_observation',
+        tags: n.tags,
+      );
+      if (n.nlpLabels.isNotEmpty) {
+        // Which model-suggested tags the nurse kept: implicit feedback for
+        // the weekly nursing-NLP retrain (only if sharing is switched on).
+        await _telemetry?.recordLabelVerdict(
+          transcript: n.noteText!,
+          suggestedLabels: n.nlpLabels,
+          verdicts: {
+            for (final label in n.nlpLabels)
+              label: n.tags.contains(TagSuggester.labelToTag(label)),
+          },
+          patientName: _selectedPatient?.name,
+        );
+      }
+    }
+    try {
+      await _apiService.submitIntentFeedback(sourceText, 'accepted');
+    } catch (_) {}
+    await _refreshMetrics(patientId);
+  }
+
+  /// Save a note written by hand (notes screen), with tags.
+  Future<void> addManualNote(
+    String text, {
+    List<String> tags = const [],
+  }) async {
+    final patient = _selectedPatient;
+    if (patient == null || text.trim().isEmpty) return;
+    await _apiService.recordNursingNote(
+      patient.id,
+      content: text.trim(),
+      sourceText: text.trim(),
+      tags: tags,
+    );
+    _chartVersion++;
+    notifyListeners();
+  }
+
+  Future<void> updateNote(
+    String id, {
+    String? content,
+    List<String>? tags,
+  }) async {
+    await _apiService.updateNursingNote(id, content: content, tags: tags);
+    _chartVersion++;
+    notifyListeners();
   }
 
   Future<void> _refreshMetrics(String patientId) async {
@@ -663,230 +666,16 @@ class PatientProvider with ChangeNotifier {
         return timeA.compareTo(timeB);
       });
       _vitalHistory = history;
+      _chartVersion++;
       notifyListeners();
     }
-  }
-
-  void _stageProposal({
-    required Patient patient,
-    required ClinicalCommand command,
-    required String sourceText,
-    required String interpreter,
-    required String chatSessionId,
-  }) {
-    // A long on-device inference can finish after the nurse selects another
-    // patient or another chat. Never surface a proposal outside its original
-    // patient/session scope.
-    if (_selectedPatient?.id != patient.id ||
-        _activeChatSession?.id != chatSessionId) {
-      return;
-    }
-
-    var finalCommand = command;
-    if (command.action == ClinicalAction.recordNote &&
-        command.noteText != null) {
-      String modifiedNote = command.noteText!;
-      final terms = _terminologyService.searchTerms(modifiedNote);
-      for (final term in terms) {
-        final standardized = _terminologyService.lookupTerm(term);
-        if (standardized != null && !modifiedNote.contains(standardized)) {
-          modifiedNote += ' [$standardized]';
-        }
-      }
-      finalCommand = ClinicalCommand(
-        action: command.action,
-        noteCategory: command.noteCategory,
-        noteText: modifiedNote,
-        vitals: command.vitals,
-        medications: command.medications,
-        recordedAt: command.recordedAt,
-        replyText: command.replyText,
-      );
-    }
-
-    _pendingProposal = ClinicalRecordProposal(
-      patientId: patient.id,
-      patientName: patient.name,
-      chatSessionId: chatSessionId,
-      command: finalCommand,
-      sourceText: sourceText,
-      interpreter: interpreter,
-      createdAt: DateTime.now(),
-    );
-  }
-
-  Future<void> confirmPendingProposal({bool autoCommit = false}) async {
-    final proposal = _pendingProposal;
-    if (proposal == null || (_isResponding && !autoCommit)) return;
-    if (_selectedPatient?.id != proposal.patientId) {
-      _pendingProposal = null;
-      notifyListeners();
-      return;
-    }
-
-    _isResponding = true;
-    notifyListeners();
-    try {
-      switch (proposal.command.action) {
-        case ClinicalAction.recordVitals:
-          await _apiService.recordVitals(
-            proposal.patientId,
-            proposal.command.vitals
-                .map(
-                  (vital) => {
-                    'type': vital.type,
-                    'value': vital.value,
-                    'unit': vital.unit,
-                  },
-                )
-                .toList(),
-            sourceText: proposal.sourceText,
-            recordedAt: proposal.command.recordedAt,
-          );
-          await _refreshMetrics(proposal.patientId);
-          if (!autoCommit) {
-            await _appendAssistantMessage(
-              proposal.patientId,
-              'Saved for ${proposal.patientName}: ${proposal.summary}.',
-              sessionId: proposal.chatSessionId,
-            );
-          }
-          break;
-        case ClinicalAction.recordMedication:
-          for (final med in proposal.command.medications) {
-            await _apiService.recordMedication(
-              proposal.patientId,
-              name: med.name,
-              dose: med.dose,
-              route: med.route,
-              status: med.status,
-              sourceText: proposal.sourceText,
-              recordedAt: proposal.command.recordedAt,
-            );
-          }
-          if (!autoCommit) {
-            await _appendAssistantMessage(
-              proposal.patientId,
-              'Saved medication documentation for ${proposal.patientName}: ${proposal.summary}.',
-              sessionId: proposal.chatSessionId,
-            );
-          }
-          break;
-        case ClinicalAction.recordNote:
-          await _apiService.recordNursingNote(
-            proposal.patientId,
-            content: proposal.sourceText,
-            sourceText: proposal.sourceText,
-            category: proposal.command.noteCategory ?? 'nursing_observation',
-            recordedAt: proposal.command.recordedAt,
-          );
-          if (!autoCommit) {
-            await _appendAssistantMessage(
-              proposal.patientId,
-              'Saved nursing observation for ${proposal.patientName}.',
-              sessionId: proposal.chatSessionId,
-            );
-          }
-          break;
-        case ClinicalAction.batchRecord:
-          if (proposal.command.vitals.isNotEmpty) {
-            await _apiService.recordVitals(
-              proposal.patientId,
-              proposal.command.vitals
-                  .map(
-                    (vital) => {
-                      'type': vital.type,
-                      'value': vital.value,
-                      'unit': vital.unit,
-                    },
-                  )
-                  .toList(),
-              sourceText: proposal.sourceText,
-              recordedAt: proposal.command.recordedAt,
-            );
-            await _refreshMetrics(proposal.patientId);
-          }
-          for (final med in proposal.command.medications) {
-            await _apiService.recordMedication(
-              proposal.patientId,
-              name: med.name,
-              dose: med.dose,
-              route: med.route,
-              status: med.status,
-              sourceText: proposal.sourceText,
-              recordedAt: proposal.command.recordedAt,
-            );
-          }
-          if (proposal.command.noteText != null &&
-              proposal.command.noteText!.isNotEmpty) {
-            await _apiService.recordNursingNote(
-              proposal.patientId,
-              content: proposal.command.noteText!,
-              sourceText: proposal.sourceText,
-              category: proposal.command.noteCategory ?? 'nursing_observation',
-              recordedAt: proposal.command.recordedAt,
-            );
-          }
-          if (!autoCommit) {
-            await _appendAssistantMessage(
-              proposal.patientId,
-              'Saved batch records for ${proposal.patientName}: ${proposal.summary}.',
-              sessionId: proposal.chatSessionId,
-            );
-          }
-          break;
-        default:
-          throw StateError('Only charting proposals can be confirmed.');
-      }
-
-      // Automatic ML reinforcement
-      try {
-        await _apiService.submitIntentFeedback(
-          proposal.sourceText,
-          proposal.command.customActionName ?? proposal.command.action.name,
-        );
-      } catch (e) {
-        debugPrint('Failed to submit positive reinforcement: $e');
-      }
-
-      _pendingProposal = null;
-    } catch (error, stackTrace) {
-      debugPrint('Error confirming clinical proposal: $error\n$stackTrace');
-      await _appendAssistantMessage(
-        proposal.patientId,
-        'I could not save that record. Please review it and try again.',
-        sessionId: proposal.chatSessionId,
-      );
-    } finally {
-      _isResponding = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> discardPendingProposal() async {
-    final proposal = _pendingProposal;
-    if (proposal == null || _isResponding) return;
-
-    // Automatic ML reinforcement
-    try {
-      await _apiService.submitIntentFeedback(proposal.sourceText, 'rejected');
-    } catch (e) {
-      debugPrint('Failed to submit negative reinforcement: $e');
-    }
-
-    _pendingProposal = null;
-    await _appendAssistantMessage(
-      proposal.patientId,
-      'Proposal discarded. No clinical record was saved.',
-      sessionId: proposal.chatSessionId,
-    );
-    notifyListeners();
   }
 
   Future<void> _appendAssistantMessage(
     String patientId,
     String content, {
     required String sessionId,
+    Map<String, dynamic>? data,
   }) async {
     final message = ChatMessage(
       id: 'assistant_${DateTime.now().microsecondsSinceEpoch}',
@@ -894,6 +683,7 @@ class PatientProvider with ChangeNotifier {
       role: 'assistant',
       content: content,
       timestamp: DateTime.now(),
+      data: data,
     );
     if (_selectedPatient?.id == patientId &&
         _activeChatSession?.id == sessionId) {
@@ -905,175 +695,8 @@ class PatientProvider with ChangeNotifier {
       sessionId: sessionId,
       role: message.role,
       content: message.content,
+      data: data,
       createdAt: message.timestamp,
     );
   }
-
-  Future<String> _vitalsResponse(Patient patient) async {
-    final metrics = await _apiService.getVitalsDelta(patient.id);
-    if (metrics['has_data'] != true) {
-      return 'No vital readings have been recorded for ${patient.name} yet.';
-    }
-    final current = Map<String, dynamic>.from(metrics['current'] as Map);
-    final values = <String>[];
-    final systolic = current['systolic'];
-    final diastolic = current['diastolic'];
-    if (systolic != null && diastolic != null) {
-      values.add(
-        'BP ${_formatNumber(systolic)}/${_formatNumber(diastolic)} mmHg',
-      );
-    }
-    _appendVital(
-      values,
-      'HR',
-      current['heart_rate'],
-      current['heart_rate_unit'] ?? 'bpm',
-    );
-    _appendVital(
-      values,
-      'Temp',
-      current['temperature'],
-      current['temperature_unit'] ?? '°C',
-    );
-    _appendVital(values, 'SpO₂', current['spo2'], current['spo2_unit'] ?? '%');
-    _appendVital(
-      values,
-      'RR',
-      current['respiratory_rate'],
-      current['respiratory_rate_unit'] ?? '/min',
-    );
-    _appendVital(
-      values,
-      'Weight',
-      current['weight'],
-      current['weight_unit'] ?? 'kg',
-    );
-    return values.isEmpty
-        ? 'No recognizable current vital readings are available for ${patient.name}.'
-        : 'Latest records for ${patient.name}: ${values.join(', ')}.';
-  }
-
-  Future<String> _trendsResponse(Patient patient) async {
-    final metrics = await _apiService.getVitalsDelta(patient.id);
-    if (metrics['has_data'] != true) {
-      return 'No vital history has been recorded for ${patient.name} yet.';
-    }
-    final deltas = Map<String, dynamic>.from(metrics['deltas'] as Map);
-    final descriptions = <String>[];
-    for (final entry in deltas.entries) {
-      final value = Map<String, dynamic>.from(entry.value as Map);
-      final trend = value['trend']?.toString() ?? 'stable';
-      if (value['significance'] == 'first reading') continue;
-      descriptions.add('${_displayVitalName(entry.key)} is $trend');
-    }
-    return descriptions.isEmpty
-        ? 'There is one recorded reading for each available vital. Record another set to show a change over time.'
-        : 'Since the prior recorded reading for ${patient.name}, ${descriptions.join('; ')}.';
-  }
-
-  Future<String> _medicationsResponse(Patient patient) async {
-    final medications = await _apiService.getMedications(patient.id, limit: 10);
-    if (medications.isEmpty) {
-      return 'No medication records have been documented for ${patient.name} yet.';
-    }
-    final lines = medications.map((record) {
-      final pieces = [
-        record['name']?.toString() ?? 'Unnamed medication',
-        if (record['dose']?.toString().isNotEmpty == true)
-          record['dose'].toString(),
-        if (record['route']?.toString().isNotEmpty == true)
-          record['route'].toString(),
-      ];
-      return '${pieces.join(' ')} — ${record['status']}';
-    }).toList();
-    return 'Medication history for ${patient.name}:\n${lines.join('\n')}\n\nThis app does not calculate medication due times.';
-  }
-
-  Future<String> _buildFallbackSummary(Patient patient) async {
-    final memory = await _apiService.getPatientMemory(patient.id);
-    final lines = <String>[];
-    lines.add('Summary for ${patient.name}:');
-    final notes = memory['notes'] ?? const [];
-    if (notes.isNotEmpty) {
-      lines.add(
-        'Recent observations: ${notes.take(3).map((n) => n['content']).join('; ')}',
-      );
-    }
-    final vitals = memory['vitals'] ?? const [];
-    if (vitals.isNotEmpty) {
-      lines.add(
-        'Latest vitals: ${vitals.take(5).map((v) => '${v['vital_type']} ${v['value']} ${v['unit']}').join(', ')}',
-      );
-    }
-    final meds = memory['medications'] ?? const [];
-    if (meds.isNotEmpty) {
-      lines.add(
-        'Recent medications: ${meds.take(3).map((m) => '${m['name']} ${m['status']}').join(', ')}',
-      );
-    }
-    if (lines.length == 1) {
-      lines.add('No clinical data recorded yet.');
-    }
-    return lines.join('\n');
-  }
-
-  String _formatPatientMemory(Map<String, List<Map<String, dynamic>>> memory) {
-    final lines = <String>[];
-    final notes = memory['notes'] ?? const [];
-    if (notes.isNotEmpty) {
-      lines.add(
-        'Recent nursing observations: ${notes.take(3).map((note) => note['content']).join(' | ')}',
-      );
-    }
-    final vitals = memory['vitals'] ?? const [];
-    if (vitals.isNotEmpty) {
-      lines.add(
-        'Recent vitals: ${vitals.take(3).map((vital) => '${vital['vital_type']} ${_formatNumber(vital['value'])} ${vital['unit']}').join(', ')}',
-      );
-    }
-    final medications = memory['medications'] ?? const [];
-    if (medications.isNotEmpty) {
-      lines.add(
-        'Recent medications: ${medications.take(3).map((med) => '${med['name']} (${med['dose']})').join(', ')}',
-      );
-    }
-    final messages = memory['recent_nurse_messages'] ?? const [];
-    if (messages.isNotEmpty) {
-      lines.add(
-        'Recent nurse messages: ${messages.reversed.map((entry) => entry['content']).join(' | ')}',
-      );
-    }
-    final compact = lines.join('\n');
-    return compact.length <= 1400 ? compact : compact.substring(0, 1400);
-  }
-
-  void _appendVital(
-    List<String> values,
-    String label,
-    dynamic value,
-    dynamic unit,
-  ) {
-    if (value != null) values.add('$label ${_formatNumber(value)} $unit');
-  }
-
-  String _formatNumber(dynamic value) {
-    final number = value is num
-        ? value.toDouble()
-        : double.tryParse(value.toString());
-    if (number == null) return value.toString();
-    return number == number.roundToDouble()
-        ? number.toStringAsFixed(0)
-        : number.toStringAsFixed(1);
-  }
-
-  String _displayVitalName(String key) => switch (key) {
-    'bp_systolic' => 'systolic BP',
-    'bp_diastolic' => 'diastolic BP',
-    'heart_rate' => 'heart rate',
-    'temperature' => 'temperature',
-    'spo2' => 'SpO₂',
-    'respiratory_rate' => 'respiratory rate',
-    'weight' => 'weight',
-    _ => key,
-  };
 }

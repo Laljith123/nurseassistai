@@ -1,9 +1,26 @@
 """Archive old telemetry data to prevent unbounded growth."""
 
-import os
+import re
 import shutil
 import time
 from pathlib import Path
+
+# The relay names files telemetry_<epoch-ms>_<nonce>.json.
+_RELAY_FILENAME = re.compile(r"^telemetry_(\d{12,14})_")
+
+
+def _file_age_reference(filepath: Path) -> float:
+    """When the telemetry was received, in epoch seconds.
+
+    A fresh git checkout gives every file the checkout time as its mtime, so in
+    CI the mtime never looks old. Use the timestamp the relay put in the file
+    name when there is one, and fall back to mtime otherwise.
+    """
+    match = _RELAY_FILENAME.match(filepath.name)
+    if match:
+        return int(match.group(1)) / 1000.0
+    return filepath.stat().st_mtime
+
 
 def archive_old_telemetry(days: int = 90, base_dir: Path | None = None):
     if base_dir is None:
@@ -21,7 +38,7 @@ def archive_old_telemetry(days: int = 90, base_dir: Path | None = None):
     
     count = 0
     for filepath in drop_dir.glob("*.json"):
-        if filepath.stat().st_mtime < cutoff_time:
+        if _file_age_reference(filepath) < cutoff_time:
             shutil.move(str(filepath), str(archive_dir / filepath.name))
             count += 1
             

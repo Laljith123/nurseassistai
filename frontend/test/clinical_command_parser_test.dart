@@ -15,12 +15,14 @@ void main() {
       );
     });
 
-    test('rejects an unversioned AI response', () {
+    test('accepts an unversioned AI response', () {
+      // The "v": 1 field was dropped on purpose (newer models omit it), so a
+      // valid unversioned command must still parse.
       final command = ClinicalCommandParser.fromAiJson(
         '{"action":"record_vitals","vitals":[{"type":"blood_pressure","systolic":120,"diastolic":80}]}',
       );
 
-      expect(command, isNull);
+      expect(command?.action, ClinicalAction.recordVitals);
     });
 
     test('accepts an AI-proposed nursing observation without inventing text', () {
