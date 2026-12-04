@@ -68,7 +68,7 @@ class AiEngine extends ChangeNotifier {
   String get statusLabel => switch (_status) {
     AiEngineStatus.checking => 'Checking AI…',
     AiEngineStatus.notInstalled => 'AI not downloaded',
-    AiEngineStatus.downloading => 'Downloading ${_downloadPercent}%',
+    AiEngineStatus.downloading => 'Downloading $_downloadPercent%',
     AiEngineStatus.loading => 'Waking up AI…',
     AiEngineStatus.ready => '${selectedOption.name} AI · offline',
     AiEngineStatus.error => 'AI needs attention',
