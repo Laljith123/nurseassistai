@@ -1,6 +1,6 @@
 import 'vital_types.dart';
 
-enum PendingEntryKind { vital, medication, note }
+enum PendingEntryKind { vital, medication, note, patient }
 
 /// Something the assistant understood and wants to chart, waiting for the
 /// nurse's tap. Nothing reaches the patient record until it is confirmed
@@ -21,6 +21,7 @@ class PendingEntry {
     this.nlpLabels = const [],
     this.recordedAt,
     this.warning,
+    this.patientFields = const {},
   });
 
   final String id;
@@ -51,6 +52,10 @@ class PendingEntry {
   /// the card so the nurse double-checks before saving.
   final String? warning;
 
+  /// Patient details the nurse mentioned (name, age, gender, bed, diagnosis)
+  /// that differ from the chart.
+  final Map<String, Object?> patientFields;
+
   static int _seq = 0;
   static String _nextId() =>
       'pe_${DateTime.now().microsecondsSinceEpoch}_${_seq++}';
@@ -61,7 +66,9 @@ class PendingEntry {
     DateTime? recordedAt,
   }) {
     String? warning;
-    if (type.isOutsideNormal(value)) {
+    if (type.key == 'oxygen_flow') {
+      warning = null;
+    } else if (type.isOutsideNormal(value)) {
       warning = 'Outside usual range: please double-check.';
     }
     return PendingEntry._(
@@ -106,32 +113,44 @@ class PendingEntry {
     recordedAt: recordedAt,
   );
 
-  PendingEntry copyWith({String? noteText, List<String>? tags, double? value}) =>
-      PendingEntry._(
-        id: id,
-        kind: kind,
-        vitalType: vitalType,
-        value: value ?? this.value,
-        medName: medName,
-        dose: dose,
-        route: route,
-        medStatus: medStatus,
-        noteText: noteText ?? this.noteText,
-        noteCategory: noteCategory,
-        tags: tags ?? this.tags,
-        nlpLabels: nlpLabels,
-        recordedAt: recordedAt,
-        warning: value != null && vitalType != null
-            ? (vitalType!.isOutsideNormal(value)
-                  ? 'Outside usual range: please double-check.'
-                  : null)
-            : warning,
-      );
+  factory PendingEntry.patient(Map<String, Object?> fields) => PendingEntry._(
+    id: _nextId(),
+    kind: PendingEntryKind.patient,
+    patientFields: fields,
+  );
+
+  PendingEntry copyWith({
+    String? noteText,
+    List<String>? tags,
+    double? value,
+    DateTime? recordedAt,
+  }) => PendingEntry._(
+    id: id,
+    kind: kind,
+    vitalType: vitalType,
+    value: value ?? this.value,
+    medName: medName,
+    dose: dose,
+    route: route,
+    medStatus: medStatus,
+    noteText: noteText ?? this.noteText,
+    noteCategory: noteCategory,
+    tags: tags ?? this.tags,
+    nlpLabels: nlpLabels,
+    recordedAt: recordedAt ?? this.recordedAt,
+    patientFields: patientFields,
+    warning: value != null && vitalType != null
+        ? (vitalType!.key != 'oxygen_flow' && vitalType!.isOutsideNormal(value)
+              ? 'Outside usual range: please double-check.'
+              : null)
+        : warning,
+  );
 
   String get title => switch (kind) {
     PendingEntryKind.vital => vitalType!.label,
     PendingEntryKind.medication => 'Medication',
     PendingEntryKind.note => 'Note',
+    PendingEntryKind.patient => 'Patient details',
   };
 
   String get summary => switch (kind) {
@@ -143,6 +162,13 @@ class PendingEntry {
       '· ${medStatus ?? 'given'}',
     ].join(' '),
     PendingEntryKind.note => noteText ?? '',
+    PendingEntryKind.patient => [
+      if (patientFields['name'] != null) patientFields['name'],
+      if (patientFields['age'] != null || patientFields['gender'] != null)
+        '${patientFields['age'] ?? ''}${patientFields['gender'] ?? ''}',
+      if (patientFields['bed'] != null) 'bed ${patientFields['bed']}',
+      if (patientFields['diagnosis'] != null) patientFields['diagnosis'],
+    ].join(' · '),
   };
 
   /// What the model reads back after staging, so it can confirm in words.
@@ -182,6 +208,12 @@ class VitalNormalizer {
     'blood_sugar': 'blood_glucose',
     'pain': 'pain_score',
     'pain_score': 'pain_score',
+    'oxygen': 'oxygen_flow',
+    'oxygen_flow': 'oxygen_flow',
+    'o2': 'oxygen_flow',
+    'o2_flow': 'oxygen_flow',
+    'supplemental_oxygen': 'oxygen_flow',
+    'fio2': 'oxygen_flow',
   };
 
   static String? canonical(String raw) =>

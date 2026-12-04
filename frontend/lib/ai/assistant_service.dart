@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
+import '../clinical/news2.dart';
 import '../clinical/pending_entry.dart';
 import '../clinical/tag_suggester.dart';
 import '../clinical/vital_types.dart';
@@ -58,7 +59,10 @@ What is already charted (most recent first):
 $context
 
 How to work:
-- When the nurse reports measurements, meds given, or observations, chart them with the tools. Do every task in the message: one message can need record_vitals, record_medication and add_note together.
+- When the nurse reports measurements, meds given, or observations, chart them with the tools. Do every task in the message: one message can need record_vitals, record_medication, add_note and update_patient_details together. Every number the nurse gives must go into a tool call; never mention a value you did not chart.
+- Oxygen matters: "sats 94 on 2 L" is SpO2 94 plus oxygen 2 L/min; "on air" is oxygen 0. If they say when obs were taken ("at 8"), pass the time.
+- If the nurse gives patient details (name, age, sex, bed, diagnosis) that differ from the chart above, call update_patient_details. If it sounds like a different patient from the one open, say so and suggest switching or adding them.
+- When record_vitals returns a NEWS2 score that needs escalation, say the score and the escalation advice in one plain sentence. Think like an experienced nurse: link the numbers to the patient's condition (e.g. fever with fast breathing in a chest infection), without diagnosing.
 - Charting is staged: the nurse confirms with one tap. Say what you staged in a few words, e.g. "Got it: BP 140/90 and paracetamol 1 g PO ready to save."
 - For questions about this patient, use get_latest_vitals, get_vital_history, get_medications or search_history. Answer only from what the tools return. If nothing is charted, say so.
 - Never invent values, times or events. Never diagnose or recommend doses. If something looks unsafe (very abnormal vitals), say so gently and suggest escalating per local policy.
@@ -78,11 +82,13 @@ How to work:
       patientId: patient.id,
       memory: memory,
       suggester: suggester,
-      knownTags: (tagCounts.entries.toList()
-            ..sort((a, b) => b.value.compareTo(a.value)))
-          .map((e) => e.key)
-          .take(60)
-          .toList(),
+      patient: patient,
+      knownTags:
+          (tagCounts.entries.toList()
+                ..sort((a, b) => b.value.compareTo(a.value)))
+              .map((e) => e.key)
+              .take(60)
+              .toList(),
     );
     final context = await buildContext(patient.id);
 
@@ -138,12 +144,53 @@ How to work:
     if (reply == null) {
       return _offline(message, toolbox);
     }
+    _crossCheck(message, toolbox);
     return AssistantTurn(
       reply: reply.isNotEmpty ? reply : _defaultReply(toolbox.staged),
       staged: toolbox.staged,
       toolsUsed: toolbox.used,
       usedModel: true,
     );
+  }
+
+  /// Safety net after the model's turn, not a replacement for it: a small
+  /// model sometimes says "BP 138/86 ready" but leaves it out of the tool
+  /// call. Any vital the nurse clearly typed that the model did not stage is
+  /// added from a plain reading of the message, and every staged vital gets
+  /// the time the nurse said it was measured.
+  @visibleForTesting
+  static void crossCheck(String message, ClinicalToolbox toolbox) =>
+      _crossCheck(message, toolbox);
+
+  static void _crossCheck(String message, ClinicalToolbox toolbox) {
+    bool has(String key) => toolbox.staged.any((e) => e.vitalType?.key == key);
+    final stagedVitalsBefore = toolbox.staged.any(
+      (e) => e.kind == PendingEntryKind.vital,
+    );
+    final command = ClinicalCommandParser.parse(message);
+    for (final v in command.vitals) {
+      final type = VitalType.byKey(v.type);
+      if (type == null || has(type.key) || !type.isPlausible(v.value)) continue;
+      toolbox.staged.add(PendingEntry.vital(type, v.value));
+    }
+    final hasVitals = toolbox.staged.any(
+      (e) => e.kind == PendingEntryKind.vital,
+    );
+    if (hasVitals && !has('oxygen_flow')) {
+      final flow = parseOxygenFlow(message);
+      if (flow != null && (stagedVitalsBefore || has('spo2'))) {
+        toolbox.staged.add(PendingEntry.vital(VitalType.oxygenFlow, flow));
+      }
+    }
+    final at = toolbox.observedAt ?? parseObservationTime(message);
+    if (at != null) {
+      for (var i = 0; i < toolbox.staged.length; i++) {
+        final e = toolbox.staged[i];
+        if (e.kind == PendingEntryKind.vital && e.recordedAt == null) {
+          toolbox.staged[i] = e.copyWith(recordedAt: at);
+        }
+      }
+    }
   }
 
   /// A compact view of the chart the model sees on every turn.
@@ -180,14 +227,24 @@ How to work:
   }
 
   /// No model: the deterministic parser still charts the obvious things.
-  Future<AssistantTurn> _offline(String message, ClinicalToolbox toolbox) async {
+  Future<AssistantTurn> _offline(
+    String message,
+    ClinicalToolbox toolbox,
+  ) async {
     final command = ClinicalCommandParser.parse(message);
     final staged = <PendingEntry>[];
+    final at = parseObservationTime(message);
     for (final v in command.vitals) {
       final type = VitalType.byKey(v.type);
       if (type != null && type.isPlausible(v.value)) {
-        staged.add(PendingEntry.vital(type, v.value));
+        staged.add(PendingEntry.vital(type, v.value, recordedAt: at));
       }
+    }
+    final flow = parseOxygenFlow(message);
+    if (flow != null && staged.isNotEmpty) {
+      staged.add(
+        PendingEntry.vital(VitalType.oxygenFlow, flow, recordedAt: at),
+      );
     }
     for (final m in command.medications) {
       staged.add(
@@ -201,7 +258,8 @@ How to work:
     }
     if (command.action == ClinicalAction.recordNote && staged.isEmpty) {
       final text = command.noteText ?? message;
-      final suggestions = suggester?.suggest(text, knownTags: toolbox.knownTags) ?? const [];
+      final suggestions =
+          suggester?.suggest(text, knownTags: toolbox.knownTags) ?? const [];
       staged.add(
         PendingEntry.note(
           text: text,
@@ -225,9 +283,13 @@ How to work:
 
   static String _defaultReply(List<PendingEntry> staged) {
     if (staged.isEmpty) return 'Done.';
-    final parts = staged.map((e) => e.kind == PendingEntryKind.note
-        ? 'a note'
-        : e.summaryForModel);
+    final parts = staged.map(
+      (e) => switch (e.kind) {
+        PendingEntryKind.note => 'a note',
+        PendingEntryKind.patient => 'patient details',
+        _ => e.summaryForModel,
+      },
+    );
     return 'Ready to save: ${parts.join(', ')}.';
   }
 
@@ -242,6 +304,8 @@ How to work:
 
   static String _when(Object? v) {
     final ms = v is num ? v.toInt() : null;
-    return ms == null ? '?' : describeWhen(DateTime.fromMillisecondsSinceEpoch(ms));
+    return ms == null
+        ? '?'
+        : describeWhen(DateTime.fromMillisecondsSinceEpoch(ms));
   }
 }

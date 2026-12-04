@@ -35,6 +35,7 @@ class VitalType {
       (normalHigh != null && value > normalHigh!);
 
   String format(double value) {
+    if (key == 'oxygen_flow' && value == 0) return 'Room air';
     final text = value == value.roundToDouble()
         ? value.toStringAsFixed(0)
         : value.toStringAsFixed(1);
@@ -128,6 +129,18 @@ class VitalType {
     normalHigh: 3,
   );
 
+  /// Supplemental oxygen in L/min; 0 means room air. NEWS2 needs it, and
+  /// "sats 94 on 2 litres" means something different from 94 on air.
+  static const oxygenFlow = VitalType(
+    key: 'oxygen_flow',
+    label: 'Oxygen',
+    shortLabel: 'O₂',
+    unit: 'L/min',
+    min: 0,
+    max: 60,
+    normalHigh: 0,
+  );
+
   static const all = [
     systolic,
     diastolic,
@@ -138,6 +151,7 @@ class VitalType {
     weight,
     bloodGlucose,
     painScore,
+    oxygenFlow,
   ];
 
   static VitalType? byKey(String key) {

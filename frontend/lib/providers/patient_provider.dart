@@ -69,7 +69,9 @@ class PatientProvider with ChangeNotifier {
   bool get autoSave => _autoSave;
   set autoSave(bool value) {
     _autoSave = value;
-    SharedPreferences.getInstance().then((p) => p.setBool('auto_save_entries', value));
+    SharedPreferences.getInstance().then(
+      (p) => p.setBool('auto_save_entries', value),
+    );
     notifyListeners();
   }
 
@@ -272,10 +274,41 @@ class PatientProvider with ChangeNotifier {
     await _apiService.updatePatient(patient.id, name, details);
     final index = _patients.indexWhere((p) => p.id == patient.id);
     if (index != -1) {
-      _patients[index] = _patients[index].copyWith(name: name, details: details);
+      _patients[index] = _patients[index].copyWith(
+        name: name,
+        details: details,
+      );
       _selectedPatient = _patients[index];
       notifyListeners();
     }
+  }
+
+  Future<void> _applyPatientDetails(
+    String patientId,
+    Map<String, Object?> fields,
+  ) async {
+    final name = fields['name']?.toString();
+    final parts = name?.split(RegExp(r'\s+')) ?? const <String>[];
+    final updated = await _apiService.updatePatientFields(patientId, {
+      if (name != null) ...{
+        'name': name,
+        'first_name': parts.first,
+        'last_name': parts.length > 1 ? parts.sublist(1).join(' ') : '',
+      },
+      if (fields['age'] != null) 'age': fields['age'],
+      if (fields['gender'] != null) 'gender': fields['gender'],
+      if (fields['bed'] != null) ...{
+        'bed': fields['bed'],
+        'room': fields['bed'],
+      },
+      if (fields['diagnosis'] != null) 'primary_diagnosis': fields['diagnosis'],
+    });
+    if (updated == null) return;
+    final patient = Patient.fromJson(updated);
+    final index = _patients.indexWhere((p) => p.id == patientId);
+    if (index != -1) _patients[index] = patient;
+    if (_selectedPatient?.id == patientId) _selectedPatient = patient;
+    notifyListeners();
   }
 
   Future<void> deletePatient() async {
@@ -344,7 +377,10 @@ class PatientProvider with ChangeNotifier {
     final patient = _selectedPatient;
     final chatSession = _activeChatSession;
     final text = message.trim();
-    if (patient == null || chatSession == null || _isResponding || text.isEmpty) {
+    if (patient == null ||
+        chatSession == null ||
+        _isResponding ||
+        text.isEmpty) {
       return;
     }
 
@@ -387,7 +423,8 @@ class PatientProvider with ChangeNotifier {
       );
       if (_cancelRequested) return;
 
-      final stillHere = _selectedPatient?.id == patient.id &&
+      final stillHere =
+          _selectedPatient?.id == patient.id &&
           _activeChatSession?.id == chatSession.id;
       final assistantMessage = ChatMessage(
         id: 'assistant_${DateTime.now().microsecondsSinceEpoch}',
@@ -431,7 +468,8 @@ class PatientProvider with ChangeNotifier {
             id: 'assistant_${DateTime.now().microsecondsSinceEpoch}',
             sessionId: chatSession.id,
             role: 'assistant',
-            content: "Sorry, something went wrong on my side. Nothing was "
+            content:
+                "Sorry, something went wrong on my side. Nothing was "
                 'saved. Please try again.',
             timestamp: DateTime.now(),
           ),
@@ -491,7 +529,11 @@ class PatientProvider with ChangeNotifier {
       if (session != null) {
         await _appendAssistantMessage(
           patient.id,
-          'Saved ✓ ${entries.map((e) => e.kind == PendingEntryKind.note ? 'note' : e.summaryForModel).join(' · ')}',
+          'Saved ✓ ${entries.map((e) => switch (e.kind) {
+            PendingEntryKind.note => 'note',
+            PendingEntryKind.patient => 'patient details',
+            _ => e.summaryForModel,
+          }).join(' · ')}',
           sessionId: session.id,
           data: {'saved': true},
         );
@@ -509,18 +551,32 @@ class PatientProvider with ChangeNotifier {
     List<PendingEntry> entries, {
     required String sourceText,
   }) async {
-    final vitals = entries.where((e) => e.kind == PendingEntryKind.vital);
-    if (vitals.isNotEmpty) {
+    for (final p in entries.where((e) => e.kind == PendingEntryKind.patient)) {
+      await _applyPatientDetails(patientId, p.patientFields);
+    }
+    // Vitals keep the time the nurse said they were taken ("obs at 8").
+    final vitalsByTime = <DateTime?, List<PendingEntry>>{};
+    for (final v in entries.where((e) => e.kind == PendingEntryKind.vital)) {
+      vitalsByTime.putIfAbsent(v.recordedAt, () => []).add(v);
+    }
+    for (final group in vitalsByTime.entries) {
       await _apiService.recordVitals(
         patientId,
         [
-          for (final v in vitals)
-            {'type': v.vitalType!.key, 'value': v.value, 'unit': v.vitalType!.unit},
+          for (final v in group.value)
+            {
+              'type': v.vitalType!.key,
+              'value': v.value,
+              'unit': v.vitalType!.unit,
+            },
         ],
         sourceText: sourceText,
+        recordedAt: group.key,
       );
     }
-    for (final m in entries.where((e) => e.kind == PendingEntryKind.medication)) {
+    for (final m in entries.where(
+      (e) => e.kind == PendingEntryKind.medication,
+    )) {
       await _apiService.recordMedication(
         patientId,
         name: m.medName!,
@@ -528,6 +584,7 @@ class PatientProvider with ChangeNotifier {
         route: m.route,
         status: m.medStatus ?? 'given',
         sourceText: sourceText,
+        recordedAt: m.recordedAt,
       );
     }
     for (final n in entries.where((e) => e.kind == PendingEntryKind.note)) {
@@ -559,7 +616,10 @@ class PatientProvider with ChangeNotifier {
   }
 
   /// Save a note written by hand (notes screen), with tags.
-  Future<void> addManualNote(String text, {List<String> tags = const []}) async {
+  Future<void> addManualNote(
+    String text, {
+    List<String> tags = const [],
+  }) async {
     final patient = _selectedPatient;
     if (patient == null || text.trim().isEmpty) return;
     await _apiService.recordNursingNote(
@@ -572,7 +632,11 @@ class PatientProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateNote(String id, {String? content, List<String>? tags}) async {
+  Future<void> updateNote(
+    String id, {
+    String? content,
+    List<String>? tags,
+  }) async {
     await _apiService.updateNursingNote(id, content: content, tags: tags);
     _chartVersion++;
     notifyListeners();

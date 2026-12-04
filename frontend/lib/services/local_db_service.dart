@@ -433,10 +433,7 @@ class LocalDbService {
     final db = await database;
     await db.update(
       'nursing_notes',
-      {
-        'content': ?content,
-        if (tags != null) 'tags': tags.join(','),
-      },
+      {'content': ?content, if (tags != null) 'tags': tags.join(',')},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -481,31 +478,94 @@ class LocalDbService {
   Future<void> deletePatient(String patientId) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('patients_cache', where: 'id = ?', whereArgs: [patientId]);
-      await txn.delete('chat_sessions', where: 'patient_id = ?', whereArgs: [patientId]);
-      await txn.delete('chat_messages', where: 'patient_id = ?', whereArgs: [patientId]);
-      await txn.delete('vital_readings', where: 'patient_id = ?', whereArgs: [patientId]);
-      await txn.delete('medication_records', where: 'patient_id = ?', whereArgs: [patientId]);
-      await txn.delete('nursing_notes', where: 'patient_id = ?', whereArgs: [patientId]);
+      await txn.delete(
+        'patients_cache',
+        where: 'id = ?',
+        whereArgs: [patientId],
+      );
+      await txn.delete(
+        'chat_sessions',
+        where: 'patient_id = ?',
+        whereArgs: [patientId],
+      );
+      await txn.delete(
+        'chat_messages',
+        where: 'patient_id = ?',
+        whereArgs: [patientId],
+      );
+      await txn.delete(
+        'vital_readings',
+        where: 'patient_id = ?',
+        whereArgs: [patientId],
+      );
+      await txn.delete(
+        'medication_records',
+        where: 'patient_id = ?',
+        whereArgs: [patientId],
+      );
+      await txn.delete(
+        'nursing_notes',
+        where: 'patient_id = ?',
+        whereArgs: [patientId],
+      );
     });
   }
 
-  Future<void> updatePatient(String patientId, String name, String details) async {
+  Future<void> updatePatient(
+    String patientId,
+    String name,
+    String details,
+  ) async {
     final db = await database;
-    final rows = await db.query('patients_cache', where: 'id = ?', whereArgs: [patientId]);
+    final rows = await db.query(
+      'patients_cache',
+      where: 'id = ?',
+      whereArgs: [patientId],
+    );
     if (rows.isNotEmpty) {
       final dataStr = rows.first['data'] as String;
       final Map<String, dynamic> data = jsonDecode(dataStr);
       data['name'] = name;
       data['primary_diagnosis'] = details; // use primary_diagnosis as details
-      
+
       await db.update(
         'patients_cache',
-        {'data': jsonEncode(data), 'updated_at': DateTime.now().millisecondsSinceEpoch},
+        {
+          'data': jsonEncode(data),
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
         where: 'id = ?',
         whereArgs: [patientId],
       );
     }
+  }
+
+  /// Merges [fields] (patient JSON keys) into the cached patient record and
+  /// returns the updated record.
+  Future<Map<String, dynamic>?> updatePatientFields(
+    String patientId,
+    Map<String, Object?> fields,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'patients_cache',
+      where: 'id = ?',
+      whereArgs: [patientId],
+    );
+    if (rows.isEmpty) return null;
+    final Map<String, dynamic> data = jsonDecode(rows.first['data'] as String);
+    data.addAll(fields);
+    data['updated_at'] = DateTime.now().toIso8601String();
+    await db.update(
+      'patients_cache',
+      {
+        'data': jsonEncode(data),
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [patientId],
+    );
+    return data;
   }
 
   Future<void> deleteVital(String id) async {
@@ -586,14 +646,13 @@ class LocalDbService {
 
   Future<void> deleteChatMessage(String messageId) async {
     final db = await database;
-    await db.delete(
-      'chat_messages',
-      where: 'id = ?',
-      whereArgs: [messageId],
-    );
+    await db.delete('chat_messages', where: 'id = ?', whereArgs: [messageId]);
   }
 
-  Future<void> updateChatMessageText(String messageId, String newContent) async {
+  Future<void> updateChatMessageText(
+    String messageId,
+    String newContent,
+  ) async {
     final db = await database;
     await db.update(
       'chat_messages',

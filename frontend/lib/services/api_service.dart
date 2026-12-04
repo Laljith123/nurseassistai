@@ -122,8 +122,11 @@ class ApiService {
     );
   }
 
-  Future<void> updateNursingNote(String id, {String? content, List<String>? tags}) =>
-      _db.updateNursingNote(id, content: content, tags: tags);
+  Future<void> updateNursingNote(
+    String id, {
+    String? content,
+    List<String>? tags,
+  }) => _db.updateNursingNote(id, content: content, tags: tags);
 
   Future<Map<String, int>> getTagCounts({String? patientId}) =>
       _db.getTagCounts(patientId: patientId);
@@ -331,9 +334,18 @@ class ApiService {
     await _db.deletePatient(patientId);
   }
 
-  Future<void> updatePatient(String patientId, String name, String details) async {
+  Future<void> updatePatient(
+    String patientId,
+    String name,
+    String details,
+  ) async {
     await _db.updatePatient(patientId, name, details);
   }
+
+  Future<Map<String, dynamic>?> updatePatientFields(
+    String patientId,
+    Map<String, Object?> fields,
+  ) => _db.updatePatientFields(patientId, fields);
 
   Future<void> deleteVital(String id) async {
     await _db.deleteVital(id);
@@ -362,7 +374,10 @@ class ApiService {
     await _db.deleteChatMessage(messageId);
   }
 
-  Future<void> updateChatMessageText(String messageId, String newContent) async {
+  Future<void> updateChatMessageText(
+    String messageId,
+    String newContent,
+  ) async {
     await _db.updateChatMessageText(messageId, newContent);
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../clinical/news2.dart';
 import '../../clinical/pending_entry.dart';
 import '../../providers/patient_provider.dart';
 import '../theme.dart';
@@ -17,6 +18,10 @@ class PendingEntriesCard extends StatelessWidget {
     final entries = provider.pendingEntries;
     if (entries.isEmpty) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
+    final news2 = News2.score({
+      for (final e in entries)
+        if (e.kind == PendingEntryKind.vital) e.vitalType!.key: e.value!,
+    });
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -42,6 +47,7 @@ class PendingEntriesCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (news2 != null) _News2Banner(result: news2),
               const SizedBox(height: 6),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 220),
@@ -105,6 +111,10 @@ class _EntryRow extends StatelessWidget {
         ClinicalColors.medication,
       ),
       PendingEntryKind.note => (Icons.notes_rounded, ClinicalColors.note),
+      PendingEntryKind.patient => (
+        Icons.badge_outlined,
+        theme.colorScheme.primary,
+      ),
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -137,7 +147,11 @@ class _EntryRow extends StatelessWidget {
                         ),
                       ],
                     ),
-                    maxLines: entry.kind == PendingEntryKind.note ? 4 : 1,
+                    maxLines: entry.kind == PendingEntryKind.note
+                        ? 4
+                        : entry.kind == PendingEntryKind.patient
+                        ? 2
+                        : 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (entry.tags.isNotEmpty)
@@ -187,7 +201,10 @@ class _EntryRow extends StatelessWidget {
 
   Future<void> _edit(BuildContext context) async {
     final provider = context.read<PatientProvider>();
-    if (entry.kind == PendingEntryKind.medication) return;
+    if (entry.kind == PendingEntryKind.medication ||
+        entry.kind == PendingEntryKind.patient) {
+      return;
+    }
     final controller = TextEditingController(
       text: entry.kind == PendingEntryKind.note
           ? entry.noteText
@@ -242,5 +259,49 @@ class _EntryRow extends StatelessWidget {
         );
       }
     }
+  }
+}
+
+/// NEWS2 for the obs on the card, so a deteriorating patient stands out
+/// before the nurse even saves.
+class _News2Banner extends StatelessWidget {
+  const _News2Banner({required this.result});
+  final News2Result result;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (result.band) {
+      'high' => ClinicalColors.critical,
+      'medium' || 'low-medium' => ClinicalColors.watch,
+      _ => ClinicalColors.normal,
+    };
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            result.needsEscalation
+                ? Icons.warning_amber_rounded
+                : Icons.check_circle_outline,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              result.summary,
+              style: const TextStyle(fontSize: 13, height: 1.3),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

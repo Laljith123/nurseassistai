@@ -1,8 +1,10 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
+import '../clinical/news2.dart';
 import '../clinical/pending_entry.dart';
 import '../clinical/tag_suggester.dart';
 import '../clinical/vital_types.dart';
+import '../models/types.dart';
 import '../services/api_service.dart';
 import 'memory_search.dart';
 
@@ -13,10 +15,11 @@ class ClinicalTools {
   static const recordVitals = Tool(
     name: 'record_vitals',
     description:
-        'Chart one or more vital signs the nurse just measured. Use for blood '
+        'Chart one or more vital signs the nurse just measured: blood '
         'pressure, heart rate/pulse, temperature, SpO2, respiratory rate, '
-        'weight, blood glucose and pain score. Put every vital from the '
-        'message in one call.',
+        'oxygen (L/min, 0 = room air), weight, blood glucose, pain score. '
+        'Put every vital from the message in one call, blood pressure '
+        'included. "sats 94 on 2 litres" is spo2 94 AND oxygen 2.',
     parameters: {
       'type': 'object',
       'properties': {
@@ -37,21 +40,29 @@ class ClinicalTools {
                   'weight',
                   'blood_glucose',
                   'pain_score',
+                  'oxygen',
                 ],
               },
               'value': {
                 'type': 'number',
-                'description': 'The reading. For blood_pressure use systolic/diastolic instead.',
+                'description':
+                    'The reading. For blood_pressure use systolic/diastolic instead.',
               },
               'systolic': {'type': 'number'},
               'diastolic': {'type': 'number'},
               'unit': {
                 'type': 'string',
-                'description': 'Unit as the nurse said it, e.g. C, F, kg, lb, mg/dL, mmol/L.',
+                'description':
+                    'Unit as the nurse said it, e.g. C, F, kg, lb, mg/dL, mmol/L.',
               },
             },
             'required': ['type'],
           },
+        },
+        'time': {
+          'type': 'string',
+          'description':
+              'When they were measured, if the nurse said, as HH:MM (24h).',
         },
       },
       'required': ['vitals'],
@@ -66,9 +77,18 @@ class ClinicalTools {
     parameters: {
       'type': 'object',
       'properties': {
-        'name': {'type': 'string', 'description': 'Drug name, e.g. paracetamol.'},
-        'dose': {'type': 'string', 'description': 'Dose with unit, e.g. 1 g, 500 mg.'},
-        'route': {'type': 'string', 'description': 'e.g. PO, IV, IM, SC, topical.'},
+        'name': {
+          'type': 'string',
+          'description': 'Drug name, e.g. paracetamol.',
+        },
+        'dose': {
+          'type': 'string',
+          'description': 'Dose with unit, e.g. 1 g, 500 mg.',
+        },
+        'route': {
+          'type': 'string',
+          'description': 'e.g. PO, IV, IM, SC, topical.',
+        },
         'status': {
           'type': 'string',
           'enum': ['given', 'held', 'refused'],
@@ -107,6 +127,27 @@ class ClinicalTools {
         },
       },
       'required': ['text'],
+    },
+  );
+
+  static const updatePatientDetails = Tool(
+    name: 'update_patient_details',
+    description:
+        'When the nurse states patient details (name, age, sex, bed, '
+        'diagnosis or reason for admission) that are missing from or differ '
+        'from the chart, stage them so the nurse can update the record.',
+    parameters: {
+      'type': 'object',
+      'properties': {
+        'name': {'type': 'string'},
+        'age': {'type': 'integer'},
+        'gender': {
+          'type': 'string',
+          'enum': ['M', 'F'],
+        },
+        'bed': {'type': 'string', 'description': 'Bed or room, e.g. "4".'},
+        'diagnosis': {'type': 'string'},
+      },
     },
   );
 
@@ -169,6 +210,7 @@ class ClinicalTools {
     recordVitals,
     recordMedication,
     addNote,
+    updatePatientDetails,
     getLatestVitals,
     getVitalHistory,
     getMedications,
@@ -184,7 +226,15 @@ class ClinicalToolbox {
     required this.memory,
     this.suggester,
     this.knownTags = const [],
+    this.patient,
+    this.observedAt,
   });
+
+  /// The chart's current details, to tell what the nurse's message changes.
+  final Patient? patient;
+
+  /// Time the nurse said the obs were taken ("at 8"), if any.
+  DateTime? observedAt;
 
   final ApiService api;
   final String patientId;
@@ -200,7 +250,10 @@ class ClinicalToolbox {
   /// Names of the tools used, for the "what I did" line under the reply.
   final List<String> used = [];
 
-  Future<Map<String, Object?>> run(String name, Map<String, Object?> args) async {
+  Future<Map<String, Object?>> run(
+    String name,
+    Map<String, Object?> args,
+  ) async {
     used.add(name);
     try {
       switch (name) {
@@ -210,6 +263,8 @@ class ClinicalToolbox {
           return _recordMedication(args);
         case 'add_note':
           return _addNote(args);
+        case 'update_patient_details':
+          return _updatePatient(args);
         case 'get_latest_vitals':
           return await _latestVitals();
         case 'get_vital_history':
@@ -230,16 +285,25 @@ class ClinicalToolbox {
   Map<String, Object?> _recordVitals(Map<String, Object?> args) {
     final raw = args['vitals'];
     final items = raw is List ? raw : [args];
+    final time = _parseClock(args['time']?.toString());
+    if (time != null) observedAt ??= time;
     final results = <Object?>[];
     for (final item in items) {
       if (item is! Map) continue;
-      final typeName = VitalNormalizer.canonical(item['type']?.toString() ?? '');
+      final typeName = VitalNormalizer.canonical(
+        item['type']?.toString() ?? '',
+      );
       final unit = item['unit']?.toString();
       if (typeName == 'blood_pressure') {
-        final sys = _num(item['systolic']) ?? _bpPart(item['value'], 0);
+        final sys =
+            _num(item['systolic']) ??
+            _bpPart(item['value'], 0) ??
+            (item['diastolic'] != null ? _num(item['value']) : null);
         final dia = _num(item['diastolic']) ?? _bpPart(item['value'], 1);
         if (sys == null || dia == null) {
-          results.add({'error': 'Blood pressure needs both numbers, e.g. 120/80.'});
+          results.add({
+            'error': 'Blood pressure needs both numbers, e.g. 120/80.',
+          });
           continue;
         }
         results.add(_stageVital(VitalType.systolic, sys, unit));
@@ -254,18 +318,109 @@ class ClinicalToolbox {
       }
       results.add(_stageVital(type, value, unit));
     }
+    final news2 = stagedNews2();
     return {
       'results': results,
-      'note': 'Staged for the nurse to confirm with one tap. Tell them briefly.',
+      if (observedAt != null) 'measured_at': describeWhen(observedAt!),
+      if (news2 != null)
+        'news2': {
+          'score': news2.score,
+          'risk': news2.band,
+          'per_parameter': news2.parts,
+          if (news2.missing.isNotEmpty) 'not_measured': news2.missing,
+          'guidance': news2.summary,
+        },
+      'note':
+          'Staged for the nurse to confirm with one tap. Tell them briefly'
+          '${news2 != null && news2.needsEscalation ? ', and mention the NEWS2 score and escalation guidance in one sentence' : ''}.',
     };
   }
+
+  /// NEWS2 from the vitals staged this turn, when there are enough of them.
+  News2Result? stagedNews2() => News2.score({
+    for (final e in staged)
+      if (e.kind == PendingEntryKind.vital) e.vitalType!.key: e.value!,
+  });
 
   Map<String, Object?> _stageVital(VitalType type, double value, String? unit) {
     final (stored, error) = VitalNormalizer.toStoredUnit(type, value, unit);
     if (stored == null) return {'error': error};
+    // The same vital twice in one turn: keep the latest value only.
+    staged.removeWhere((e) => e.vitalType?.key == type.key);
     final entry = PendingEntry.vital(type, stored);
     staged.add(entry);
     return entry.toToolResult();
+  }
+
+  Map<String, Object?> _updatePatient(Map<String, Object?> args) {
+    final p = patient;
+    final changes = <String, Object?>{};
+    String? str(Object? v) {
+      final t = v?.toString().trim();
+      return t == null || t.isEmpty || t == 'null' ? null : t;
+    }
+
+    final name = str(args['name']);
+    if (name != null && (p == null || !_sameName(p.name, name)))
+      changes['name'] = name;
+    final age = _num(args['age'])?.round();
+    if (age != null && age > 0 && age < 125 && age != p?.age)
+      changes['age'] = age;
+    final g = str(args['gender'])?.toUpperCase();
+    final gender = g == null
+        ? null
+        : (g.startsWith('M')
+              ? 'M'
+              : g.startsWith('F')
+              ? 'F'
+              : null);
+    if (gender != null &&
+        !(p?.gender.toUpperCase().startsWith(gender) ?? false)) {
+      changes['gender'] = gender;
+    }
+    final bed = str(
+      args['bed'],
+    )?.replaceFirst(RegExp(r'^(bed|room)\s*', caseSensitive: false), '');
+    if (bed != null && bed != p?.bed && bed != p?.room) changes['bed'] = bed;
+    final dx = str(args['diagnosis']);
+    if (dx != null && dx.toLowerCase() != p?.primaryDiagnosis.toLowerCase()) {
+      changes['diagnosis'] = dx;
+    }
+    if (changes.isEmpty)
+      return {'result': 'The chart already has these details.'};
+    staged.removeWhere((e) => e.kind == PendingEntryKind.patient);
+    final entry = PendingEntry.patient(changes);
+    staged.add(entry);
+    return {
+      ...entry.toToolResult(),
+      'note':
+          'The nurse confirms before the record changes. If this is a '
+          'different patient from the one open, they should add them from the '
+          'patient list instead.',
+    };
+  }
+
+  static bool _sameName(String chart, String said) {
+    String norm(String s) => s
+        .toLowerCase()
+        .replaceAll(RegExp(r'\b(mr|mrs|ms|miss|dr)\.?\s+'), '')
+        .trim();
+    final a = norm(chart), b = norm(said);
+    return a == b || a.startsWith('$b ') || b.startsWith('$a ');
+  }
+
+  static DateTime? _parseClock(String? raw) {
+    if (raw == null) return null;
+    final m = RegExp(r'(\d{1,2})[:.](\d{2})').firstMatch(raw);
+    if (m == null) return null;
+    final h = int.parse(m.group(1)!), min = int.parse(m.group(2)!);
+    if (h > 23 || min > 59) return null;
+    final now = DateTime.now();
+    var t = DateTime(now.year, now.month, now.day, h, min);
+    if (t.isAfter(now.add(const Duration(minutes: 5)))) {
+      t = t.subtract(const Duration(days: 1));
+    }
+    return now.difference(t) > const Duration(hours: 14) ? null : t;
   }
 
   Map<String, Object?> _recordMedication(Map<String, Object?> args) {
@@ -290,11 +445,13 @@ class ClinicalToolbox {
     final text = args['text']?.toString().trim() ?? '';
     if (text.isEmpty) return {'error': 'The note is empty.'};
     final rawTags = args['tags'];
-    final suggestions = suggester?.suggest(text, knownTags: knownTags) ?? const [];
+    final suggestions =
+        suggester?.suggest(text, knownTags: knownTags) ?? const [];
     final tags = <String>{
       if (rawTags is List)
         for (final t in rawTags)
-          if (t.toString().trim().isNotEmpty) _reuse(normalizeTag(t.toString())),
+          if (t.toString().trim().isNotEmpty)
+            _reuse(normalizeTag(t.toString())),
       // Small models (Lite) often skip tags: fill in from the offline suggester.
       if (rawTags is! List || rawTags.isEmpty)
         for (final s in suggestions) s.tag,
@@ -321,11 +478,12 @@ class ClinicalToolbox {
     for (final type in VitalType.all) {
       final v = current[type.key];
       if (v is! num) continue;
-      final d = deltas[type.key == 'systolic'
-          ? 'bp_systolic'
-          : type.key == 'diastolic'
-          ? 'bp_diastolic'
-          : type.key];
+      final d =
+          deltas[type.key == 'systolic'
+              ? 'bp_systolic'
+              : type.key == 'diastolic'
+              ? 'bp_diastolic'
+              : type.key];
       out[type.label] = {
         'value': type.format(v.toDouble()),
         if (d is Map) 'trend': d['trend'],
@@ -393,7 +551,7 @@ class ClinicalToolbox {
       v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '');
 
   static double? _bpPart(Object? v, int index) {
-    final parts = v?.toString().split('/');
+    final parts = v?.toString().split(RegExp(r'\s*(?:/|over|on)\s*'));
     if (parts == null || parts.length != 2) return null;
     return double.tryParse(parts[index].trim());
   }
@@ -406,7 +564,9 @@ class ClinicalToolbox {
   static String _when(Object? recordedAt) {
     final ms = recordedAt is num
         ? recordedAt.toInt()
-        : DateTime.tryParse(recordedAt?.toString() ?? '')?.millisecondsSinceEpoch;
+        : DateTime.tryParse(
+            recordedAt?.toString() ?? '',
+          )?.millisecondsSinceEpoch;
     if (ms == null) return 'unknown time';
     return describeWhen(DateTime.fromMillisecondsSinceEpoch(ms));
   }
@@ -423,8 +583,18 @@ String describeWhen(DateTime t, {DateTime? now}) {
   if (diff == 0) return 'today $hm';
   if (diff == 1) return 'yesterday $hm';
   const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
   return '${t.day} ${months[t.month - 1]} $hm';
 }
