@@ -63,7 +63,17 @@ class _ComposerState extends State<Composer> {
               setState(() => _listening = false);
             }
           },
-          onError: (e) => debugPrint('Speech error: ${e.errorMsg}'),
+          onError: (e) {
+            debugPrint('Speech error: ${e.errorMsg}');
+            if (mounted) setState(() => _listening = false);
+            // Offline dictation needs the phone's speech pack. We never fall
+            // back to cloud recognition, so tell the nurse how to get it.
+            if (e.errorMsg.contains('language') || e.errorMsg.contains('server')) {
+              _snack('Offline voice needs your phone\'s speech language pack. '
+                  'Android: Settings → Speech → Offline speech recognition. '
+                  'iPhone: Settings → Keyboard → Dictation languages.');
+            }
+          },
         );
     if (!_speechReady) {
       _snack('Voice input is not available on this phone.');

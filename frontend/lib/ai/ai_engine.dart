@@ -45,6 +45,7 @@ class AiEngine extends ChangeNotifier {
   int _downloadPercent = 0;
   AiModelTier? _downloadingTier;
   String? _error;
+  bool _importing = false;
   InferenceModel? _model;
   CancelToken? _cancelToken;
   Future<void>? _loading;
@@ -62,13 +63,15 @@ class AiEngine extends ChangeNotifier {
   int get downloadPercent => _downloadPercent;
   AiModelTier? get downloadingTier => _downloadingTier;
   String? get error => _error;
+  bool get isImporting => _importing;
   bool get isReady => _status == AiEngineStatus.ready && _model != null;
 
   /// One short line for status chips.
   String get statusLabel => switch (_status) {
     AiEngineStatus.checking => 'Checking AI…',
     AiEngineStatus.notInstalled => 'AI not downloaded',
-    AiEngineStatus.downloading => 'Downloading $_downloadPercent%',
+    AiEngineStatus.downloading =>
+      _importing ? 'Importing $_downloadPercent%' : 'Downloading $_downloadPercent%',
     AiEngineStatus.loading => 'Waking up AI…',
     AiEngineStatus.ready => '${selectedOption.name} AI · offline',
     AiEngineStatus.error => 'AI needs attention',
@@ -102,9 +105,101 @@ class AiEngine extends ChangeNotifier {
   Future<void> _refreshInstalled() async {
     _installed.clear();
     for (final option in AiModelOption.all) {
-      if (await FlutterEdgeAi.isModelInstalled(option.fileName)) {
+      if (await _importedFile(option.tier) != null ||
+          await FlutterEdgeAi.isModelInstalled(option.fileName)) {
         _installed.add(option.tier);
       }
+    }
+  }
+
+  /// Where a model copied in from phone storage lives (no download needed).
+  static Future<File> _importTarget(AiModelTier tier) async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/imported_models/${AiModelOption.byTier(tier).fileName}');
+  }
+
+  static Future<File?> _importedFile(AiModelTier tier) async {
+    if (kIsWeb) return null;
+    final f = await _importTarget(tier);
+    return await f.exists() ? f : null;
+  }
+
+  /// Fully offline setup: IT or a colleague copies the .litertlm file to the
+  /// phone (USB, SD card, shared drive) and the nurse picks it here. The file
+  /// name tells us which model it is. Returns an error message, or null.
+  Future<String?> importModel({
+    required String fileName,
+    String? path,
+    Stream<List<int>>? bytes,
+    int? length,
+  }) async {
+    if (_status == AiEngineStatus.downloading) return 'Wait for the current download to finish.';
+    final option = AiModelOption.byFileName(fileName) ??
+        AiModelOption.all.where((o) => o.fileName.toLowerCase() == fileName.toLowerCase()).firstOrNull;
+    if (option == null) {
+      return 'That file is not one of the supported models. Expected one of: '
+          '${AiModelOption.all.map((o) => o.fileName).join(', ')}.';
+    }
+    final target = await _importTarget(option.tier);
+    final partial = File('${target.path}.part');
+    _importing = true;
+    _downloadingTier = option.tier;
+    _downloadPercent = 0;
+    _error = null;
+    _setStatus(AiEngineStatus.downloading);
+    try {
+      await target.parent.create(recursive: true);
+      final total = length ?? (path != null ? await File(path).length() : null);
+      if (total != null && total < option.sizeBytes * 0.9) {
+        throw const FormatException('The file is smaller than expected, so it is probably incomplete.');
+      }
+      if (bytes == null && path != null) {
+        // A picked file usually sits in the app's cache: moving it is instant
+        // and avoids holding two multi-GB copies.
+        try {
+          await File(path).rename(partial.path);
+        } on FileSystemException {
+          bytes = File(path).openRead();
+        }
+      }
+      if (bytes != null) {
+        final sink = partial.openWrite();
+        var written = 0;
+        try {
+          await for (final chunk in bytes) {
+            sink.add(chunk);
+            written += chunk.length;
+            if (total != null && total > 0) {
+              final percent = (written * 100 ~/ total).clamp(0, 100);
+              if (percent != _downloadPercent) {
+                _downloadPercent = percent;
+                notifyListeners();
+              }
+            }
+          }
+        } finally {
+          await sink.close();
+        }
+      }
+      if (await target.exists()) await target.delete();
+      await partial.rename(target.path);
+      _installed.add(option.tier);
+      _importing = false;
+      _downloadingTier = null;
+      await _closeModel();
+      await _select(option.tier);
+      await _activateAndLoad(option.tier);
+      return _status == AiEngineStatus.ready ? null : _error;
+    } catch (e, st) {
+      debugPrint('Model import failed: $e\n$st');
+      if (await partial.exists()) await partial.delete();
+      _importing = false;
+      _downloadingTier = null;
+      final message = e is FormatException
+          ? e.message
+          : 'Could not copy the model file. Check there is ${option.sizeLabel} free, then try again.';
+      _fail(message);
+      return message;
     }
   }
 
@@ -182,7 +277,13 @@ class AiEngine extends ChangeNotifier {
   Future<void> deleteModel(AiModelTier tier) async {
     final option = AiModelOption.byTier(tier);
     if (tier == _selectedTier) await _closeModel();
-    await FlutterEdgeAi.uninstallModel(option.fileName);
+    try {
+      await FlutterEdgeAi.uninstallModel(option.fileName);
+    } catch (e) {
+      debugPrint('Uninstall: $e');
+    }
+    final imported = await _importedFile(tier);
+    if (imported != null) await imported.delete();
     _installed.remove(tier);
     if (tier == _selectedTier) {
       _setStatus(AiEngineStatus.notInstalled);
@@ -232,8 +333,16 @@ class AiEngine extends ChangeNotifier {
     _error = null;
     _setStatus(AiEngineStatus.loading);
     try {
-      // Installing an already-downloaded file just marks it active.
-      await FlutterEdgeAi.installModelFromCatalog(option.variant).install();
+      final imported = await _importedFile(tier);
+      if (imported != null) {
+        await FlutterEdgeAi.installModel(
+          modelType: option.modelType,
+          fileType: ModelFileType.litertlm,
+        ).fromFile(imported.path).install();
+      } else {
+        // Installing an already-downloaded file just marks it active.
+        await FlutterEdgeAi.installModelFromCatalog(option.variant).install();
+      }
       _model = await FlutterEdgeAi.getActiveModel(
         maxTokens: option.contextTokens,
         // CPU by default: on phone GPUs Gemma 4 runs at half precision and can

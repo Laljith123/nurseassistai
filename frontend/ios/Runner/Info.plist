@@ -49,5 +49,9 @@
 	<string>This app requires access to speech recognition to allow you to talk to the AI assistant.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app requires access to the microphone to allow you to talk to the AI assistant.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>

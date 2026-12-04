@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -60,7 +61,42 @@ class AiModelPicker extends StatelessWidget {
               ? null
               : engine.setUseGpu,
         ),
+        const Divider(height: 24),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.sd_storage_outlined),
+          title: const Text('No Wi-Fi? Import a model file'),
+          subtitle: const Text(
+            'If IT or a colleague copied a .litertlm model onto this phone '
+            '(USB, SD card, shared folder), pick it here. No internet needed.',
+          ),
+          onTap: engine.status == AiEngineStatus.downloading
+              ? null
+              : () => importModelFile(context, engine),
+        ),
       ],
+    );
+  }
+
+  static Future<void> importModelFile(BuildContext context, AiEngine engine) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final PlatformFile? file;
+    try {
+      file = await FilePicker.pickFile(dialogTitle: 'Pick the .litertlm model file');
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Could not open files: $e')));
+      return;
+    }
+    if (file == null) return;
+    final path = file.path;
+    final error = await engine.importModel(
+      fileName: file.name,
+      path: path,
+      bytes: path == null ? file.readAsByteStream() : null,
+      length: file.lengthSync(),
+    );
+    messenger.showSnackBar(
+      SnackBar(content: Text(error ?? 'Model imported. The assistant is ready, fully offline.')),
     );
   }
 }
@@ -129,12 +165,13 @@ class _ModelCard extends StatelessWidget {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Text('Downloading ${engine.downloadPercent}%'),
+                  Text(engine.statusLabel),
                   const Spacer(),
-                  TextButton(
-                    onPressed: engine.cancelDownload,
-                    child: const Text('Cancel'),
-                  ),
+                  if (!engine.isImporting)
+                    TextButton(
+                      onPressed: engine.cancelDownload,
+                      child: const Text('Cancel'),
+                    ),
                 ],
               ),
             ] else
