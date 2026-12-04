@@ -162,6 +162,14 @@ class _ModelCard extends StatelessWidget {
             const SizedBox(height: 12),
             if (downloadingThis) ...[
               LinearProgressIndicator(value: engine.downloadPercent / 100),
+              if (!engine.isImporting) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'You can leave the app or lock your phone. '
+                  "We'll send a notification when it's ready.",
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 children: [
