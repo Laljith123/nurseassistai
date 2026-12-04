@@ -1,13 +1,13 @@
 {
   "held_out_test": {
-    "micro_f1": 0.6344,
-    "macro_f1": 0.5883,
-    "samples_f1": 0.6645
+    "micro_f1": 0.6562,
+    "macro_f1": 0.6455,
+    "samples_f1": 0.6811
   },
   "validation": {
-    "micro_f1": 0.1446,
-    "macro_f1": 0.0468,
-    "samples_f1": 0.1299
+    "micro_f1": 0.7516,
+    "macro_f1": 0.6971,
+    "samples_f1": 0.7719
   },
   "selected_labels": [
     "Agitated",
@@ -22,16 +22,14 @@
     "Dehydration",
     "Dizziness",
     "Edema",
-    "Emesis color",
     "Fall risk assessment",
     "Fall risk identification",
     "Fever",
-    "Glasgow coma score - best motor response",
     "Headache",
     "Hypertension",
     "Insomnia",
+    "Mean arterial pressure (MAP) unit",
     "Mobility",
-    "Motor strength",
     "Nausea",
     "No pain",
     "Oxygen delivery device",
@@ -41,6 +39,7 @@
     "Pain",
     "Patient safety",
     "Pitting edema",
+    "Respirations",
     "Respiratory Distress",
     "Respiratory interventions",
     "Severe pain",
@@ -60,5 +59,6 @@
     "distilled_from_bert": true,
     "pca_components": 1024
   },
-  "source_model_version": "nurse-nlp-v10"
+  "source_model_version": "nurse-nlp-v11",
+  "telemetry_fingerprint": "e3b0c44298fc1c14"
 }
