@@ -112,8 +112,8 @@ class Settings(BaseSettings):
     MIN_DEV_LABEL_F1: float = 0.40
 
     # ── Quality Gates ───────────────────────────────────────────────────
-    MIN_VALIDATION_MICRO_F1: float = 0.0
-    MIN_HELD_OUT_TEST_MICRO_F1: float = 0.0
+    MIN_VALIDATION_MICRO_F1: float = 0.60  # measured 0.76 on 2026-12-04
+    MIN_HELD_OUT_TEST_MICRO_F1: float = 0.55  # measured 0.66 on 2026-12-04
     MAX_HELD_OUT_REGRESSION: float = 0.05
     MIN_SELECTED_LABELS: int = 3
 
