@@ -82,25 +82,37 @@ class _PatientDrawerState extends State<PatientDrawer> {
                       ),
                     )
                   : ListView.builder(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
                       itemCount: patients.length,
                       itemBuilder: (context, i) {
                         final p = patients[i];
                         final selected = provider.selectedPatient?.id == p.id;
                         return ListTile(
                           selected: selected,
-                          selectedTileColor: scheme.primaryContainer.withValues(alpha: 0.5),
+                          selectedTileColor: scheme.primaryContainer.withValues(
+                            alpha: 0.5,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
                           leading: CircleAvatar(
                             backgroundColor: selected
                                 ? scheme.primary
                                 : scheme.surfaceContainerHighest,
-                            foregroundColor: selected ? scheme.onPrimary : scheme.onSurface,
+                            foregroundColor: selected
+                                ? scheme.onPrimary
+                                : scheme.onSurface,
                             child: Text(_initials(p.name)),
                           ),
-                          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          title: Text(
+                            p.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           subtitle: Text(
                             [
                               if (p.room.isNotEmpty) 'Room ${p.room}',
@@ -151,7 +163,10 @@ class _PatientDrawerState extends State<PatientDrawer> {
             ),
             ListTile(
               leading: const Icon(Icons.logout_rounded, color: Colors.red),
-              title: const Text('Discharge and delete', style: TextStyle(color: Colors.red)),
+              title: const Text(
+                'Discharge and delete',
+                style: TextStyle(color: Colors.red),
+              ),
               onTap: () => Navigator.pop(ctx, 'delete'),
             ),
           ],
@@ -171,7 +186,10 @@ class _PatientDrawerState extends State<PatientDrawer> {
             'this phone. This cannot be undone. Make a backup first if needed.',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Colors.red),
               onPressed: () => Navigator.pop(ctx, true),
@@ -197,10 +215,14 @@ Future<void> showPatientForm(BuildContext context, {Patient? existing}) async {
   );
   final room = TextEditingController(text: existing?.room ?? '');
   final diagnosis = TextEditingController(
-    text: existing?.primaryDiagnosis == 'Pending' ? '' : existing?.primaryDiagnosis ?? '',
+    text: existing?.primaryDiagnosis == 'Pending'
+        ? ''
+        : existing?.primaryDiagnosis ?? '',
   );
   final allergies = TextEditingController(
-    text: existing?.allergies == 'Not recorded' ? '' : existing?.allergies ?? '',
+    text: existing?.allergies == 'Not recorded'
+        ? ''
+        : existing?.allergies ?? '',
   );
 
   await showDialog<void>(
@@ -208,6 +230,7 @@ Future<void> showPatientForm(BuildContext context, {Patient? existing}) async {
     builder: (ctx) => AlertDialog(
       title: Text(existing == null ? 'Admit patient' : 'Edit patient'),
       content: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -237,7 +260,9 @@ Future<void> showPatientForm(BuildContext context, {Patient? existing}) async {
                   Expanded(
                     child: TextField(
                       controller: room,
-                      decoration: const InputDecoration(labelText: 'Room / bed'),
+                      decoration: const InputDecoration(
+                        labelText: 'Room / bed',
+                      ),
                     ),
                   ),
                 ],
@@ -246,7 +271,9 @@ Future<void> showPatientForm(BuildContext context, {Patient? existing}) async {
             ],
             TextField(
               controller: diagnosis,
-              decoration: const InputDecoration(labelText: 'Diagnosis / reason for admission'),
+              decoration: const InputDecoration(
+                labelText: 'Diagnosis / reason for admission',
+              ),
             ),
             if (existing == null) ...[
               const SizedBox(height: 8),
@@ -262,11 +289,17 @@ Future<void> showPatientForm(BuildContext context, {Patient? existing}) async {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
         FilledButton(
           onPressed: () async {
             if (existing != null) {
-              await provider.updatePatient(existing.name, diagnosis.text.trim());
+              await provider.updatePatient(
+                existing.name,
+                diagnosis.text.trim(),
+              );
               if (ctx.mounted) Navigator.pop(ctx);
               return;
             }

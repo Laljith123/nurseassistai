@@ -40,9 +40,7 @@ class _GraphScreenState extends State<GraphScreen> {
     _building = true;
     final api = provider.apiService;
     final g = ClinicalGraph();
-    final patients = _ward
-        ? provider.patients
-        : [?provider.selectedPatient];
+    final patients = _ward ? provider.patients : [?provider.selectedPatient];
     for (final p in patients) {
       final pid = 'p:${p.id}';
       g.node(pid, GraphNodeKind.patient, p.name, detail: p.primaryDiagnosis);
@@ -50,13 +48,20 @@ class _GraphScreenState extends State<GraphScreen> {
       for (final n in notes) {
         final tags = parseTags(n['tags']);
         if (tags.isEmpty) continue;
-        final at = DateTime.fromMillisecondsSinceEpoch((n['recorded_at'] as num).toInt());
+        final at = DateTime.fromMillisecondsSinceEpoch(
+          (n['recorded_at'] as num).toInt(),
+        );
         String? noteId;
         if (!_ward) {
           noteId = 'n:${n['id']}';
           final text = n['content'].toString();
-          g.node(noteId, GraphNodeKind.note, text.length > 40 ? '${text.substring(0, 40)}…' : text,
-              detail: text, at: at);
+          g.node(
+            noteId,
+            GraphNodeKind.note,
+            text.length > 40 ? '${text.substring(0, 40)}…' : text,
+            detail: text,
+            at: at,
+          );
         }
         for (final t in tags) {
           final tid = 't:$t';
@@ -77,8 +82,12 @@ class _GraphScreenState extends State<GraphScreen> {
           final name = m['name']?.toString().trim().toLowerCase() ?? '';
           if (name.isEmpty) continue;
           final mid = 'm:$name';
-          g.node(mid, GraphNodeKind.medication, name,
-              detail: '${m['dose'] ?? ''} ${m['route'] ?? ''}'.trim());
+          g.node(
+            mid,
+            GraphNodeKind.medication,
+            name,
+            detail: '${m['dose'] ?? ''} ${m['route'] ?? ''}'.trim(),
+          );
           g.link(pid, mid);
         }
       }
@@ -101,18 +110,28 @@ class _GraphScreenState extends State<GraphScreen> {
     final box = context.findRenderObject() as RenderBox?;
     if (g == null || box == null || g.nodes.isEmpty) return;
     final b = g.bounds;
-    final scale = math.min(box.size.width / b.width, (box.size.height - 60) / b.height).clamp(0.2, 2.0);
+    final scale = math
+        .min(box.size.width / b.width, (box.size.height - 60) / b.height)
+        .clamp(0.2, 2.0);
     _transform.value = Matrix4.identity()
-      ..translateByDouble(-b.left * scale + (box.size.width - b.width * scale) / 2, -b.top * scale + 50, 0, 1)
+      ..translateByDouble(
+        -b.left * scale + (box.size.width - b.width * scale) / 2,
+        -b.top * scale + 50,
+        0,
+        1,
+      )
       ..scaleByDouble(scale, scale, 1, 1);
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<PatientProvider>();
-    final key = '${_ward ? 'ward' : provider.selectedPatient?.id}:${provider.chartVersion}:${provider.patients.length}';
+    final key =
+        '${_ward ? 'ward' : provider.selectedPatient?.id}:${provider.chartVersion}:${provider.patients.length}';
     if (key != _builtKey && !_building) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _build(provider, key));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _build(provider, key),
+      );
     }
     final g = _graph;
 
@@ -166,8 +185,16 @@ class _GraphScreenState extends State<GraphScreen> {
             children: [
               SegmentedButton<bool>(
                 segments: const [
-                  ButtonSegment(value: false, label: Text('This patient'), icon: Icon(Icons.person_outline)),
-                  ButtonSegment(value: true, label: Text('Ward'), icon: Icon(Icons.groups_outlined)),
+                  ButtonSegment(
+                    value: false,
+                    label: Text('This patient'),
+                    icon: Icon(Icons.person_outline),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Ward'),
+                    icon: Icon(Icons.groups_outlined),
+                  ),
                 ],
                 selected: {_ward},
                 showSelectedIcon: false,
@@ -199,7 +226,9 @@ class _GraphScreenState extends State<GraphScreen> {
 
   void _showDetails(BuildContext context, ClinicalGraph g, GraphNode n) {
     final related = g.neighbours(n.id).toList()
-      ..sort((a, b) => (b.at ?? DateTime(2000)).compareTo(a.at ?? DateTime(2000)));
+      ..sort(
+        (a, b) => (b.at ?? DateTime(2000)).compareTo(a.at ?? DateTime(2000)),
+      );
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -218,7 +247,10 @@ class _GraphScreenState extends State<GraphScreen> {
                   TagChip(tag: n.label, selected: true)
                 else
                   Expanded(
-                    child: Text(n.label, style: Theme.of(context).textTheme.titleLarge),
+                    child: Text(
+                      n.label,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                   ),
               ],
             ),
@@ -226,19 +258,39 @@ class _GraphScreenState extends State<GraphScreen> {
               const SizedBox(height: 8),
               Text(n.detail!),
             ],
-            if (n.at != null) Text(describeWhen(n.at!), style: Theme.of(context).textTheme.labelMedium),
+            if (n.at != null)
+              Text(
+                describeWhen(n.at!),
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
             const SizedBox(height: 12),
-            Text('Connected (${related.length})', style: Theme.of(context).textTheme.labelLarge),
+            Text(
+              'Connected (${related.length})',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
             for (final r in related)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(_icon(r.kind), color: _color(r.kind, r.label, Theme.of(context))),
-                title: Text(r.detail?.isNotEmpty == true && r.kind == GraphNodeKind.note ? r.detail! : r.label),
+                leading: Icon(
+                  _icon(r.kind),
+                  color: _color(r.kind, r.label, Theme.of(context)),
+                ),
+                title: Text(
+                  r.detail?.isNotEmpty == true && r.kind == GraphNodeKind.note
+                      ? r.detail!
+                      : r.label,
+                ),
                 subtitle: r.at != null ? Text(describeWhen(r.at!)) : null,
                 onTap: r.kind == GraphNodeKind.patient
                     ? () {
-                        final p = context.read<PatientProvider>().patients.where((x) => 'p:${x.id}' == r.id);
-                        if (p.isNotEmpty) context.read<PatientProvider>().selectPatient(p.first);
+                        final p = context
+                            .read<PatientProvider>()
+                            .patients
+                            .where((x) => 'p:${x.id}' == r.id);
+                        if (p.isNotEmpty)
+                          context.read<PatientProvider>().selectPatient(
+                            p.first,
+                          );
                         Navigator.pop(ctx);
                       }
                     : null,
@@ -256,12 +308,13 @@ class _GraphScreenState extends State<GraphScreen> {
     GraphNodeKind.medication => Icons.medication_rounded,
   };
 
-  static Color _color(GraphNodeKind k, String label, ThemeData theme) => switch (k) {
-    GraphNodeKind.patient => theme.colorScheme.primary,
-    GraphNodeKind.tag => TagChip.colorFor(label, theme.brightness),
-    GraphNodeKind.note => ClinicalColors.note.withValues(alpha: 0.7),
-    GraphNodeKind.medication => ClinicalColors.medication,
-  };
+  static Color _color(GraphNodeKind k, String label, ThemeData theme) =>
+      switch (k) {
+        GraphNodeKind.patient => theme.colorScheme.primary,
+        GraphNodeKind.tag => TagChip.colorFor(label, theme.brightness),
+        GraphNodeKind.note => ClinicalColors.note.withValues(alpha: 0.7),
+        GraphNodeKind.medication => ClinicalColors.medication,
+      };
 }
 
 class _GraphPainter extends CustomPainter {
@@ -279,7 +332,9 @@ class _GraphPainter extends CustomPainter {
     final edgePaint = Paint()..strokeCap = StrokeCap.round;
     for (final e in g.edges) {
       final a = g.nodes[e.from]!, b = g.nodes[e.to]!;
-      final on = selected == null || (highlighted.contains(a.id) && highlighted.contains(b.id));
+      final on =
+          selected == null ||
+          (highlighted.contains(a.id) && highlighted.contains(b.id));
       edgePaint
         ..color = theme.colorScheme.outline.withValues(alpha: on ? 0.35 : 0.08)
         ..strokeWidth = math.min(4, 0.8 + e.weight * 0.4);
@@ -288,7 +343,11 @@ class _GraphPainter extends CustomPainter {
     for (final n in g.nodes.values) {
       final on = selected == null || highlighted.contains(n.id);
       final r = _GraphScreenState._radius(n);
-      final color = _GraphScreenState._color(n.kind, n.label, theme).withValues(alpha: on ? 1 : 0.25);
+      final color = _GraphScreenState._color(
+        n.kind,
+        n.label,
+        theme,
+      ).withValues(alpha: on ? 1 : 0.25);
       canvas.drawCircle(n.position, r, Paint()..color = color);
       if (n.id == selected) {
         canvas.drawCircle(
@@ -305,9 +364,13 @@ class _GraphPainter extends CustomPainter {
           text: TextSpan(
             text: n.kind == GraphNodeKind.tag ? '#${n.label}' : n.label,
             style: TextStyle(
-              color: theme.colorScheme.onSurface.withValues(alpha: on ? 0.9 : 0.3),
+              color: theme.colorScheme.onSurface.withValues(
+                alpha: on ? 0.9 : 0.3,
+              ),
               fontSize: n.kind == GraphNodeKind.patient ? 14 : 12,
-              fontWeight: n.kind == GraphNodeKind.patient ? FontWeight.w700 : FontWeight.w500,
+              fontWeight: n.kind == GraphNodeKind.patient
+                  ? FontWeight.w700
+                  : FontWeight.w500,
             ),
           ),
           textDirection: TextDirection.ltr,

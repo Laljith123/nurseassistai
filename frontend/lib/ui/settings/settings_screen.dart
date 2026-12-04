@@ -19,6 +19,7 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           const _Header('Assistant'),
           ListTile(
@@ -85,7 +86,9 @@ class SettingsScreen extends StatelessWidget {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      ok ? 'Restored. Restart the app to see it.' : 'Restore failed.',
+                      ok
+                          ? 'Restored. Restart the app to see it.'
+                          : 'Restore failed.',
                     ),
                   ),
                 );

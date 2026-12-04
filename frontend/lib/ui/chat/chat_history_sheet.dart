@@ -13,7 +13,10 @@ class ChatHistorySheet extends StatelessWidget {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => const FractionallySizedBox(heightFactor: 0.7, child: ChatHistorySheet()),
+    builder: (_) => const FractionallySizedBox(
+      heightFactor: 0.7,
+      child: ChatHistorySheet(),
+    ),
   );
 
   @override
@@ -48,8 +51,14 @@ class ChatHistorySheet extends StatelessWidget {
               final active = provider.activeChatSession?.id == s.id;
               return ListTile(
                 selected: active,
-                leading: Icon(active ? Icons.chat_bubble : Icons.chat_bubble_outline),
-                title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                leading: Icon(
+                  active ? Icons.chat_bubble : Icons.chat_bubble_outline,
+                ),
+                title: Text(
+                  s.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 subtitle: s.createdAt.millisecondsSinceEpoch > 0
                     ? Text(describeWhen(s.createdAt))
                     : null,
@@ -72,7 +81,11 @@ class ChatHistorySheet extends StatelessWidget {
     );
   }
 
-  Future<void> _action(BuildContext context, ChatSession s, String action) async {
+  Future<void> _action(
+    BuildContext context,
+    ChatSession s,
+    String action,
+  ) async {
     final provider = context.read<PatientProvider>();
     if (action == 'delete') {
       await provider.deleteChatSession(s);
@@ -85,7 +98,10 @@ class ChatHistorySheet extends StatelessWidget {
         title: const Text('Rename chat'),
         content: TextField(controller: controller, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, controller.text),
             child: const Text('Save'),

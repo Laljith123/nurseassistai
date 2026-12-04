@@ -64,7 +64,9 @@ class _NotesScreenState extends State<NotesScreen> {
           _NoteView(
             id: r['id'].toString(),
             text: r['content']?.toString() ?? '',
-            at: DateTime.fromMillisecondsSinceEpoch((r['recorded_at'] as num).toInt()),
+            at: DateTime.fromMillisecondsSinceEpoch(
+              (r['recorded_at'] as num).toInt(),
+            ),
             tags: parseTags(r['tags']),
             category: r['category']?.toString() ?? '',
           ),
@@ -85,7 +87,13 @@ class _NotesScreenState extends State<NotesScreen> {
     final hits = MemorySearch.rank(
       [
         for (final n in _notes)
-          MemoryDoc(kind: 'note', id: n.id, text: n.text, at: n.at, tags: n.tags),
+          MemoryDoc(
+            kind: 'note',
+            id: n.id,
+            text: n.text,
+            at: n.at,
+            tags: n.tags,
+          ),
       ],
       q,
       limit: 200,
@@ -109,7 +117,8 @@ class _NotesScreenState extends State<NotesScreen> {
         ..sort((a, b) => order.indexOf(a.id).compareTo(order.indexOf(b.id)));
     }
     final list = visible.toList();
-    final tags = _tagCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final tags = _tagCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
@@ -144,17 +153,24 @@ class _NotesScreenState extends State<NotesScreen> {
             SizedBox(
               height: 40,
               child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
                   for (final e in tags)
                     Padding(
-                      padding: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
+                      padding: const EdgeInsets.only(
+                        right: 6,
+                        top: 4,
+                        bottom: 4,
+                      ),
                       child: TagChip(
                         tag: e.key,
                         count: e.value,
                         selected: _tag == e.key,
-                        onTap: () => setState(() => _tag = _tag == e.key ? null : e.key),
+                        onTap: () =>
+                            setState(() => _tag = _tag == e.key ? null : e.key),
                       ),
                     ),
                 ],
@@ -174,18 +190,24 @@ class _NotesScreenState extends State<NotesScreen> {
                     ),
                   )
                 : ListView.builder(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                     itemCount: list.length,
                     itemBuilder: (context, i) {
                       final n = list[i];
-                      final showDay = _searchIds == null &&
+                      final showDay =
+                          _searchIds == null &&
                           (i == 0 || !_sameDay(list[i - 1].at, n.at));
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (showDay)
                             Padding(
-                              padding: const EdgeInsets.only(top: 12, bottom: 6),
+                              padding: const EdgeInsets.only(
+                                top: 12,
+                                bottom: 6,
+                              ),
                               child: Text(
                                 _dayLabel(n.at),
                                 style: Theme.of(context).textTheme.labelLarge,
@@ -217,13 +239,20 @@ class _NotesScreenState extends State<NotesScreen> {
   static String _dayLabel(DateTime t) {
     final w = describeWhen(t);
     return w.startsWith('today') || w.startsWith('yesterday')
-        ? w.split(' ').first.replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase())
+        ? w
+              .split(' ')
+              .first
+              .replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase())
         : w.substring(0, w.lastIndexOf(' '));
   }
 }
 
 class _NoteCard extends StatelessWidget {
-  const _NoteCard({required this.note, required this.onTap, required this.onTagTap});
+  const _NoteCard({
+    required this.note,
+    required this.onTap,
+    required this.onTagTap,
+  });
   final _NoteView note;
   final VoidCallback onTap;
   final ValueChanged<String> onTagTap;
@@ -260,7 +289,10 @@ class _NoteCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text(note.text, style: theme.textTheme.bodyMedium?.copyWith(height: 1.35)),
+                Text(
+                  note.text,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
+                ),
                 if (note.tags.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Wrap(
@@ -294,13 +326,21 @@ Future<void> showNoteEditor(
     useSafeArea: true,
     builder: (_) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: _NoteEditor(noteId: noteId, initialText: initialText, initialTags: initialTags),
+      child: _NoteEditor(
+        noteId: noteId,
+        initialText: initialText,
+        initialTags: initialTags,
+      ),
     ),
   );
 }
 
 class _NoteEditor extends StatefulWidget {
-  const _NoteEditor({this.noteId, required this.initialText, required this.initialTags});
+  const _NoteEditor({
+    this.noteId,
+    required this.initialText,
+    required this.initialTags,
+  });
   final String? noteId;
   final String initialText;
   final List<String> initialTags;
@@ -374,7 +414,9 @@ class _NoteEditorState extends State<_NoteEditor> {
             minLines: 3,
             maxLines: 8,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(hintText: 'What did you observe or do?'),
+            decoration: const InputDecoration(
+              hintText: 'What did you observe or do?',
+            ),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -395,7 +437,10 @@ class _NoteEditorState extends State<_NoteEditor> {
                 width: 140,
                 child: TextField(
                   controller: _tagInput,
-                  decoration: const InputDecoration(hintText: '+ tag', isDense: true),
+                  decoration: const InputDecoration(
+                    hintText: '+ tag',
+                    isDense: true,
+                  ),
                   onSubmitted: (v) {
                     _addTag(v);
                     _tagInput.clear();
@@ -425,7 +470,11 @@ class _NoteEditorState extends State<_NoteEditor> {
               if (widget.noteId == null) {
                 await provider.addManualNote(text, tags: _tags);
               } else {
-                await provider.updateNote(widget.noteId!, content: text, tags: _tags);
+                await provider.updateNote(
+                  widget.noteId!,
+                  content: text,
+                  tags: _tags,
+                );
               }
               if (context.mounted) Navigator.pop(context);
             },
@@ -437,7 +486,10 @@ class _NoteEditorState extends State<_NoteEditor> {
                 await provider.deleteNursingNote(widget.noteId!);
                 if (context.mounted) Navigator.pop(context);
               },
-              child: const Text('Delete note', style: TextStyle(color: Colors.red)),
+              child: const Text(
+                'Delete note',
+                style: TextStyle(color: Colors.red),
+              ),
             ),
         ],
       ),

@@ -46,6 +46,7 @@ class _VitalsScreenState extends State<VitalsScreen> {
     }
 
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         for (final alert in alerts)
@@ -55,7 +56,10 @@ class _VitalsScreenState extends State<VitalsScreen> {
               color: ClinicalColors.critical.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
               child: ListTile(
-                leading: const Icon(Icons.warning_amber_rounded, color: ClinicalColors.critical),
+                leading: const Icon(
+                  Icons.warning_amber_rounded,
+                  color: ClinicalColors.critical,
+                ),
                 title: Text(alert, style: const TextStyle(fontSize: 14)),
               ),
             ),
@@ -105,7 +109,8 @@ class _VitalsScreenState extends State<VitalsScreen> {
       r.any((x) => keys.contains(x.type.key));
 
   static List<_Reading> _of(List<_Reading> r, String key) =>
-      r.where((x) => x.type.key == key).toList()..sort((a, b) => a.at.compareTo(b.at));
+      r.where((x) => x.type.key == key).toList()
+        ..sort((a, b) => a.at.compareTo(b.at));
 
   static List<_Reading> _parse(List<Map<String, dynamic>> rows) {
     final out = <_Reading>[];
@@ -148,12 +153,14 @@ class _LatestGrid extends StatelessWidget {
     final sys = byType['systolic'];
     final dia = byType['diastolic'];
     if (sys != null && dia != null) {
-      final abnormal = VitalType.systolic.isOutsideNormal(sys.first.value) ||
+      final abnormal =
+          VitalType.systolic.isOutsideNormal(sys.first.value) ||
           VitalType.diastolic.isOutsideNormal(dia.first.value);
       tiles.add(
         _Tile(
           label: 'BP',
-          value: '${sys.first.value.toStringAsFixed(0)}/${dia.first.value.toStringAsFixed(0)}',
+          value:
+              '${sys.first.value.toStringAsFixed(0)}/${dia.first.value.toStringAsFixed(0)}',
           unit: 'mmHg',
           when: sys.first.at,
           trend: sys.length > 1 ? sys[0].value - sys[1].value : null,
@@ -224,7 +231,9 @@ class _Tile extends StatelessWidget {
                 const Spacer(),
                 if (trend != null && trend!.abs() > 0.01)
                   Icon(
-                    trend! > 0 ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+                    trend! > 0
+                        ? Icons.trending_up_rounded
+                        : Icons.trending_down_rounded,
                     size: 16,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -263,7 +272,11 @@ class _Tile extends StatelessWidget {
 }
 
 class _TrendCard extends StatelessWidget {
-  const _TrendCard({required this.title, required this.unit, required this.series});
+  const _TrendCard({
+    required this.title,
+    required this.unit,
+    required this.series,
+  });
   final String title;
   final String unit;
   final List<_Series> series;
@@ -279,8 +292,14 @@ class _TrendCard extends StatelessWidget {
     double x(DateTime t) => t.difference(t0).inMinutes / 60.0;
     final values = all.map((p) => p.value);
     final first = series.first.type;
-    var minY = math.min(values.reduce(math.min), first.normalLow ?? double.infinity);
-    var maxY = math.max(values.reduce(math.max), first.normalHigh ?? double.negativeInfinity);
+    var minY = math.min(
+      values.reduce(math.min),
+      first.normalLow ?? double.infinity,
+    );
+    var maxY = math.max(
+      values.reduce(math.max),
+      first.normalHigh ?? double.negativeInfinity,
+    );
     final pad = math.max(1.0, (maxY - minY) * 0.15);
     minY = (minY - pad).floorToDouble();
     maxY = (maxY + pad).ceilToDouble();
@@ -296,11 +315,19 @@ class _TrendCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(width: 6),
                   Text(unit, style: theme.textTheme.labelSmall),
                   const Spacer(),
-                  Text('${all.length} readings', style: theme.textTheme.labelSmall),
+                  Text(
+                    '${all.length} readings',
+                    style: theme.textTheme.labelSmall,
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -315,7 +342,9 @@ class _TrendCard extends StatelessWidget {
                     gridData: FlGridData(
                       drawVerticalLine: false,
                       getDrawingHorizontalLine: (_) => FlLine(
-                        color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                        color: theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.4,
+                        ),
                         strokeWidth: 1,
                       ),
                     ),
@@ -323,11 +352,14 @@ class _TrendCard extends StatelessWidget {
                     rangeAnnotations: RangeAnnotations(
                       horizontalRangeAnnotations: [
                         for (final s in series)
-                          if (s.type.normalLow != null || s.type.normalHigh != null)
+                          if (s.type.normalLow != null ||
+                              s.type.normalHigh != null)
                             HorizontalRangeAnnotation(
                               y1: math.max(minY, s.type.normalLow ?? minY),
                               y2: math.min(maxY, s.type.normalHigh ?? maxY),
-                              color: ClinicalColors.normal.withValues(alpha: 0.07),
+                              color: ClinicalColors.normal.withValues(
+                                alpha: 0.07,
+                              ),
                             ),
                       ],
                     ),
@@ -350,7 +382,9 @@ class _TrendCard extends StatelessWidget {
                           reservedSize: 22,
                           interval: math.max(1, maxX / 3),
                           getTitlesWidget: (v, meta) {
-                            final t = t0.add(Duration(minutes: (v * 60).round()));
+                            final t = t0.add(
+                              Duration(minutes: (v * 60).round()),
+                            );
                             return Text(
                               '${t.day}/${t.month} ${t.hour.toString().padLeft(2, '0')}h',
                               style: theme.textTheme.labelSmall,
@@ -365,7 +399,10 @@ class _TrendCard extends StatelessWidget {
                           for (final s in spots)
                             LineTooltipItem(
                               '${series[s.barIndex].type.shortLabel} ${s.y.toStringAsFixed(s.y.abs() < 20 ? 1 : 0)}',
-                              const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                              const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                         ],
                       ),
@@ -374,19 +411,21 @@ class _TrendCard extends StatelessWidget {
                       for (var i = 0; i < series.length; i++)
                         LineChartBarData(
                           spots: [
-                            for (final p in series[i].points) FlSpot(x(p.at), p.value),
+                            for (final p in series[i].points)
+                              FlSpot(x(p.at), p.value),
                           ],
                           isCurved: false,
                           barWidth: 2.5,
                           color: _colors[i % _colors.length],
                           dotData: FlDotData(
-                            getDotPainter: (spot, _, _, _) => FlDotCirclePainter(
-                              radius: 3.5,
-                              color: series[i].type.isOutsideNormal(spot.y)
-                                  ? ClinicalColors.watch
-                                  : _colors[i % _colors.length],
-                              strokeWidth: 0,
-                            ),
+                            getDotPainter: (spot, _, _, _) =>
+                                FlDotCirclePainter(
+                                  radius: 3.5,
+                                  color: series[i].type.isOutsideNormal(spot.y)
+                                      ? ClinicalColors.watch
+                                      : _colors[i % _colors.length],
+                                  strokeWidth: 0,
+                                ),
                           ),
                         ),
                     ],

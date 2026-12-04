@@ -31,7 +31,10 @@ class TagChip extends StatelessWidget {
       Color(0xFF4527A0),
       Color(0xFF00838F),
     ];
-    final hash = tag.codeUnits.fold<int>(7, (h, c) => (h * 31 + c) & 0x7fffffff);
+    final hash = tag.codeUnits.fold<int>(
+      7,
+      (h, c) => (h * 31 + c) & 0x7fffffff,
+    );
     return palette[hash % palette.length];
   }
 
@@ -71,7 +74,11 @@ class TagChip extends StatelessWidget {
                 const SizedBox(width: 4),
                 InkWell(
                   onTap: onDeleted,
-                  child: Icon(Icons.close_rounded, size: dense ? 12 : 14, color: fg),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: dense ? 12 : 14,
+                    color: fg,
+                  ),
                 ),
               ],
             ],

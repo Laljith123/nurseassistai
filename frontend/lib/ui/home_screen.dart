@@ -76,9 +76,14 @@ class _HomeScreenState extends State<HomeScreen> {
             ? const Text('NurseAssist')
             : InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
+                onTap: wide
+                    ? null
+                    : () => _scaffoldKey.currentState?.openDrawer(),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 4,
+                    horizontal: 4,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -92,7 +97,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (!wide) const Icon(Icons.expand_more_rounded, size: 20),
+                          if (!wide)
+                            const Icon(Icons.expand_more_rounded, size: 20),
                         ],
                       ),
                       Text(
@@ -128,9 +134,9 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
           ),
         ],
       ),
@@ -207,9 +213,16 @@ class _NoPatient extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.groups_2_outlined, size: 56, color: Theme.of(context).colorScheme.primary),
+            Icon(
+              Icons.groups_2_outlined,
+              size: 56,
+              color: Theme.of(context).colorScheme.primary,
+            ),
             const SizedBox(height: 16),
-            Text('No patients yet', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'No patients yet',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: 8),
             const Text(
               'Admit your first patient to start charting. Everything is kept '

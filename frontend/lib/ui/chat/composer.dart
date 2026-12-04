@@ -26,6 +26,8 @@ class _ComposerState extends State<Composer> {
   void initState() {
     super.initState();
     _controller.addListener(() => setState(() {}));
+    // Rebuild to show or hide the "hide keyboard" button.
+    _focus.addListener(() => setState(() {}));
   }
 
   @override
@@ -56,7 +58,8 @@ class _ComposerState extends State<Composer> {
       _snack('Microphone permission is needed for voice notes.');
       return;
     }
-    _speechReady = _speechReady ||
+    _speechReady =
+        _speechReady ||
         await _speech.initialize(
           onStatus: (s) {
             if ((s == 'done' || s == 'notListening') && mounted) {
@@ -68,10 +71,13 @@ class _ComposerState extends State<Composer> {
             if (mounted) setState(() => _listening = false);
             // Offline dictation needs the phone's speech pack. We never fall
             // back to cloud recognition, so tell the nurse how to get it.
-            if (e.errorMsg.contains('language') || e.errorMsg.contains('server')) {
-              _snack('Offline voice needs your phone\'s speech language pack. '
-                  'Android: Settings → Speech → Offline speech recognition. '
-                  'iPhone: Settings → Keyboard → Dictation languages.');
+            if (e.errorMsg.contains('language') ||
+                e.errorMsg.contains('server')) {
+              _snack(
+                'Offline voice needs your phone\'s speech language pack. '
+                'Android: Settings → Speech → Offline speech recognition. '
+                'iPhone: Settings → Keyboard → Dictation languages.',
+              );
             }
           },
         );
@@ -83,9 +89,10 @@ class _ComposerState extends State<Composer> {
     setState(() => _listening = true);
     await _speech.listen(
       onResult: (r) {
-        final joined = [_beforeDictation, r.recognizedWords]
-            .where((s) => s.isNotEmpty)
-            .join(' ');
+        final joined = [
+          _beforeDictation,
+          r.recognizedWords,
+        ].where((s) => s.isNotEmpty).join(' ');
         _controller.value = TextEditingValue(
           text: joined,
           selection: TextSelection.collapsed(offset: joined.length),
@@ -130,6 +137,7 @@ class _ComposerState extends State<Composer> {
                 maxLines: 6,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.newline,
+                onTapOutside: (_) => _focus.unfocus(),
                 decoration: InputDecoration(
                   hintText: _listening
                       ? 'Listening… speak now'
@@ -138,13 +146,29 @@ class _ComposerState extends State<Composer> {
                     tooltip: _listening ? 'Stop dictation' : 'Dictate',
                     onPressed: _toggleMic,
                     icon: Icon(
-                      _listening ? Icons.stop_circle_outlined : Icons.mic_none_rounded,
+                      _listening
+                          ? Icons.stop_circle_outlined
+                          : Icons.mic_none_rounded,
                       color: _listening ? scheme.error : null,
                     ),
                   ),
                 ),
               ),
             ),
+            // The iPhone keyboard has no close key for a multi-line field,
+            // so give the nurse an obvious way to put it away.
+            if (_focus.hasFocus && !hasText) ...[
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: IconButton(
+                  tooltip: 'Hide keyboard',
+                  onPressed: _focus.unfocus,
+                  icon: const Icon(Icons.keyboard_hide_rounded),
+                ),
+              ),
+            ],
             const SizedBox(width: 8),
             SizedBox(
               width: 48,

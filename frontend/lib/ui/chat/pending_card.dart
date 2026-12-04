@@ -30,7 +30,11 @@ class PendingEntriesCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.fact_check_outlined, size: 18, color: scheme.primary),
+                  Icon(
+                    Icons.fact_check_outlined,
+                    size: 18,
+                    color: scheme.primary,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     'Ready to chart · ${provider.selectedPatient?.name ?? ''}',
@@ -44,9 +48,7 @@ class PendingEntriesCard extends StatelessWidget {
                 child: ListView(
                   shrinkWrap: true,
                   padding: EdgeInsets.zero,
-                  children: [
-                    for (final e in entries) _EntryRow(entry: e),
-                  ],
+                  children: [for (final e in entries) _EntryRow(entry: e)],
                 ),
               ),
               const SizedBox(height: 8),
@@ -62,12 +64,18 @@ class PendingEntriesCard extends StatelessWidget {
                       final ok = await provider.savePending();
                       if (!ok && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Could not save. Try again.')),
+                          const SnackBar(
+                            content: Text('Could not save. Try again.'),
+                          ),
                         );
                       }
                     },
                     icon: const Icon(Icons.check_rounded),
-                    label: Text(entries.length == 1 ? 'Save' : 'Save all ${entries.length}'),
+                    label: Text(
+                      entries.length == 1
+                          ? 'Save'
+                          : 'Save all ${entries.length}',
+                    ),
                   ),
                 ],
               ),
@@ -88,8 +96,14 @@ class _EntryRow extends StatelessWidget {
     final provider = context.read<PatientProvider>();
     final theme = Theme.of(context);
     final (icon, color) = switch (entry.kind) {
-      PendingEntryKind.vital => (Icons.monitor_heart_outlined, ClinicalColors.vital),
-      PendingEntryKind.medication => (Icons.medication_outlined, ClinicalColors.medication),
+      PendingEntryKind.vital => (
+        Icons.monitor_heart_outlined,
+        ClinicalColors.vital,
+      ),
+      PendingEntryKind.medication => (
+        Icons.medication_outlined,
+        ClinicalColors.medication,
+      ),
       PendingEntryKind.note => (Icons.notes_rounded, ClinicalColors.note),
     };
     return Padding(
@@ -139,7 +153,9 @@ class _EntryRow extends StatelessWidget {
                               dense: true,
                               onDeleted: () => provider.updatePending(
                                 entry.copyWith(
-                                  tags: entry.tags.where((x) => x != t).toList(),
+                                  tags: entry.tags
+                                      .where((x) => x != t)
+                                      .toList(),
                                 ),
                               ),
                             ),
@@ -149,7 +165,10 @@ class _EntryRow extends StatelessWidget {
                   if (entry.warning != null)
                     Text(
                       entry.warning!,
-                      style: const TextStyle(color: ClinicalColors.watch, fontSize: 12),
+                      style: const TextStyle(
+                        color: ClinicalColors.watch,
+                        fontSize: 12,
+                      ),
                     ),
                 ],
               ),
@@ -192,7 +211,10 @@ class _EntryRow extends StatelessWidget {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, controller.text),
             child: const Text('Done'),

@@ -40,13 +40,25 @@ class ClinicalGraph {
 
   Iterable<GraphEdge> get edges => _edges.values;
 
-  GraphNode node(String id, GraphNodeKind kind, String label, {String? detail, DateTime? at}) {
+  GraphNode node(
+    String id,
+    GraphNodeKind kind,
+    String label, {
+    String? detail,
+    DateTime? at,
+  }) {
     final existing = nodes[id];
     if (existing != null) {
       existing.weight++;
       return existing;
     }
-    return nodes[id] = GraphNode(id: id, kind: kind, label: label, detail: detail, at: at);
+    return nodes[id] = GraphNode(
+      id: id,
+      kind: kind,
+      label: label,
+      detail: detail,
+      at: at,
+    );
   }
 
   void link(String a, String b) {
@@ -69,15 +81,25 @@ class ClinicalGraph {
 
   /// Fruchterman-Reingold style layout. A ward has at most a few hundred
   /// nodes, so a few hundred iterations take well under 100 ms on a phone.
-  void layout({Size size = const Size(900, 900), int iterations = 260, int seed = 7}) {
+  void layout({
+    Size size = const Size(900, 900),
+    int iterations = 260,
+    int seed = 7,
+  }) {
     if (nodes.isEmpty) return;
     final rnd = math.Random(seed);
     final list = nodes.values.toList();
     final centre = Offset(size.width / 2, size.height / 2);
     for (final n in list) {
-      n.position = n.kind == GraphNodeKind.patient && list.where((x) => x.kind == GraphNodeKind.patient).length == 1
+      n.position =
+          n.kind == GraphNodeKind.patient &&
+              list.where((x) => x.kind == GraphNodeKind.patient).length == 1
           ? centre
-          : centre + Offset((rnd.nextDouble() - 0.5) * size.width * 0.8, (rnd.nextDouble() - 0.5) * size.height * 0.8);
+          : centre +
+                Offset(
+                  (rnd.nextDouble() - 0.5) * size.width * 0.8,
+                  (rnd.nextDouble() - 0.5) * size.height * 0.8,
+                );
     }
     final k = math.sqrt(size.width * size.height / list.length) * 0.75;
     var temperature = size.width / 8;
@@ -105,7 +127,8 @@ class ClinicalGraph {
         final a = nodes[e.from]!, b = nodes[e.to]!;
         final d = a.position - b.position;
         final dist = math.max(d.distance, 0.01);
-        final force = dist * dist / k * (1 + math.log(e.weight.toDouble()) * 0.3);
+        final force =
+            dist * dist / k * (1 + math.log(e.weight.toDouble()) * 0.3);
         final pull = d / dist * force;
         a._velocity -= pull;
         b._velocity += pull;
@@ -123,9 +146,15 @@ class ClinicalGraph {
 
   Rect get bounds {
     if (nodes.isEmpty) return Rect.zero;
-    var r = Rect.fromCenter(center: nodes.values.first.position, width: 1, height: 1);
+    var r = Rect.fromCenter(
+      center: nodes.values.first.position,
+      width: 1,
+      height: 1,
+    );
     for (final n in nodes.values) {
-      r = r.expandToInclude(Rect.fromCenter(center: n.position, width: 1, height: 1));
+      r = r.expandToInclude(
+        Rect.fromCenter(center: n.position, width: 1, height: 1),
+      );
     }
     return r.inflate(80);
   }

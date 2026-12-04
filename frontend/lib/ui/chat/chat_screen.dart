@@ -62,6 +62,8 @@ class _ChatScreenState extends State<ChatScreen> {
           child: messages.isEmpty && !provider.isResponding
               ? _EmptyState(onPick: provider.sendMessage)
               : ListView.builder(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   itemCount: messages.length + (provider.isResponding ? 1 : 0),
@@ -106,13 +108,20 @@ class _EmptyState extends StatelessWidget {
         ? provider.selectedPatient!.firstName
         : provider.selectedPatient?.name ?? 'your patient';
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(20, 32, 20, 12),
       children: [
-        Icon(Icons.health_and_safety_outlined, size: 40, color: theme.colorScheme.primary),
+        Icon(
+          Icons.health_and_safety_outlined,
+          size: 40,
+          color: theme.colorScheme.primary,
+        ),
         const SizedBox(height: 12),
         Text(
           _greeting(),
-          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 6),
         Text(
@@ -129,7 +138,10 @@ class _EmptyState extends StatelessWidget {
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
                 alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
               ),
               onPressed: () => onPick(text),
               child: Row(
@@ -170,13 +182,17 @@ class _UserMessage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
             color: scheme.primaryContainer,
-            borderRadius: BorderRadius.circular(18).copyWith(
-              bottomRight: const Radius.circular(6),
-            ),
+            borderRadius: BorderRadius.circular(
+              18,
+            ).copyWith(bottomRight: const Radius.circular(6)),
           ),
           child: SelectableText(
             message.content,
-            style: TextStyle(color: scheme.onPrimaryContainer, fontSize: 15.5, height: 1.35),
+            style: TextStyle(
+              color: scheme.onPrimaryContainer,
+              fontSize: 15.5,
+              height: 1.35,
+            ),
           ),
         ),
       ),
@@ -185,7 +201,11 @@ class _UserMessage extends StatelessWidget {
 }
 
 class _AssistantMessage extends StatelessWidget {
-  const _AssistantMessage({required this.text, this.message, this.thinking = false});
+  const _AssistantMessage({
+    required this.text,
+    this.message,
+    this.thinking = false,
+  });
   final String text;
   final ChatMessage? message;
   final bool thinking;
@@ -198,7 +218,9 @@ class _AssistantMessage extends StatelessWidget {
     final saved = data?['saved'] == true;
     final offline = data?['offline'] == true;
     return GestureDetector(
-      onLongPress: message == null ? null : () => _messageActions(context, message!),
+      onLongPress: message == null
+          ? null
+          : () => _messageActions(context, message!),
       child: Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 8, right: 24),
         child: Row(
@@ -206,7 +228,9 @@ class _AssistantMessage extends StatelessWidget {
           children: [
             CircleAvatar(
               radius: 13,
-              backgroundColor: saved ? Colors.green.withValues(alpha: 0.15) : scheme.primaryContainer,
+              backgroundColor: saved
+                  ? Colors.green.withValues(alpha: 0.15)
+                  : scheme.primaryContainer,
               child: Icon(
                 saved ? Icons.check_rounded : Icons.auto_awesome,
                 size: 15,
@@ -226,9 +250,13 @@ class _AssistantMessage extends StatelessWidget {
                         MarkdownBody(
                           data: text,
                           selectable: true,
-                          styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                            p: theme.textTheme.bodyLarge?.copyWith(fontSize: 15.5, height: 1.4),
-                          ),
+                          styleSheet: MarkdownStyleSheet.fromTheme(theme)
+                              .copyWith(
+                                p: theme.textTheme.bodyLarge?.copyWith(
+                                  fontSize: 15.5,
+                                  height: 1.4,
+                                ),
+                              ),
                         ),
                         if (offline)
                           Padding(
@@ -291,9 +319,16 @@ Future<void> _messageActions(BuildContext context, ChatMessage message) async {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Edit message'),
-          content: TextField(controller: controller, maxLines: 5, autofocus: true),
+          content: TextField(
+            controller: controller,
+            maxLines: 5,
+            autofocus: true,
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
               child: const Text('Save'),
@@ -314,7 +349,8 @@ class _TypingDots extends StatefulWidget {
   State<_TypingDots> createState() => _TypingDotsState();
 }
 
-class _TypingDotsState extends State<_TypingDots> with SingleTickerProviderStateMixin {
+class _TypingDotsState extends State<_TypingDots>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),

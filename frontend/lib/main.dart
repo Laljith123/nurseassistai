@@ -110,6 +110,14 @@ class _NurseAssistAppState extends State<NurseAssistApp>
           // local NLP must be available immediately rather than hidden behind
           // a multi-gigabyte first-launch download.
           home: const HomeScreen(),
+          // Tapping anywhere outside a text field closes the keyboard. iOS
+          // does not do this on its own, and its keyboard has no close key
+          // for multi-line fields.
+          builder: (context, child) => GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: child,
+          ),
         );
       },
     );
