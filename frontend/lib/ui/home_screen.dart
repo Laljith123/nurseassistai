@@ -49,6 +49,13 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   ];
 
+  void _selectTab(int i) {
+    // Tabs stay alive in an IndexedStack, so a focused chat box would keep
+    // the keyboard up over the Notes or Vitals tab. Close it on every switch.
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _tab = i);
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<PatientProvider>();
@@ -147,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const VerticalDivider(width: 1),
                 NavigationRail(
                   selectedIndex: _tab,
-                  onDestinationSelected: (i) => setState(() => _tab = i),
+                  onDestinationSelected: _selectTab,
                   labelType: NavigationRailLabelType.all,
                   destinations: [
                     for (final d in _destinations)
@@ -174,7 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ? null
           : NavigationBar(
               selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: _selectTab,
               destinations: _destinations,
             ),
     );

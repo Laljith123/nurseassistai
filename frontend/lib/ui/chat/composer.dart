@@ -26,8 +26,6 @@ class _ComposerState extends State<Composer> {
   void initState() {
     super.initState();
     _controller.addListener(() => setState(() {}));
-    // Rebuild to show or hide the "hide keyboard" button.
-    _focus.addListener(() => setState(() {}));
   }
 
   @override
@@ -155,20 +153,6 @@ class _ComposerState extends State<Composer> {
                 ),
               ),
             ),
-            // The iPhone keyboard has no close key for a multi-line field,
-            // so give the nurse an obvious way to put it away.
-            if (_focus.hasFocus && !hasText) ...[
-              const SizedBox(width: 4),
-              SizedBox(
-                width: 48,
-                height: 48,
-                child: IconButton(
-                  tooltip: 'Hide keyboard',
-                  onPressed: _focus.unfocus,
-                  icon: const Icon(Icons.keyboard_hide_rounded),
-                ),
-              ),
-            ],
             const SizedBox(width: 8),
             SizedBox(
               width: 48,

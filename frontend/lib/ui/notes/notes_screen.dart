@@ -324,8 +324,13 @@ Future<void> showNoteEditor(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    // The sheet's own context: the screen behind it is inside a Scaffold
+    // that hides the keyboard height, so reading it there gave 0 and the
+    // keyboard covered the editor on iPhone.
+    builder: (sheetContext) => Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+      ),
       child: _NoteEditor(
         noteId: noteId,
         initialText: initialText,
