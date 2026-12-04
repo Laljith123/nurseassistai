@@ -1,7 +1,11 @@
 name: Validate Observation Model (PR)
 
+# Retraining takes about an hour, so this runs only when it is worth it:
+# - draft PRs are skipped (it runs once the PR is marked ready for review),
+# - a new push cancels the run for the older commit of the same PR.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
     paths:
@@ -16,9 +20,15 @@ on:
       - 'ml_pipeline/data/baseline_metrics.json'
       - '.github/workflows/validate-pr.yml'
 
+concurrency:
+  group: validate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   validate:
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
