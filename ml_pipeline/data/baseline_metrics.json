@@ -1,13 +1,13 @@
 {
   "held_out_test": {
-    "micro_f1": 0.6562,
-    "macro_f1": 0.6455,
-    "samples_f1": 0.6811
+    "micro_f1": 0.6632,
+    "macro_f1": 0.6498,
+    "samples_f1": 0.6475
   },
   "validation": {
-    "micro_f1": 0.7516,
-    "macro_f1": 0.6971,
-    "samples_f1": 0.7719
+    "micro_f1": 0.7617,
+    "macro_f1": 0.6954,
+    "samples_f1": 0.7419
   },
   "selected_labels": [
     "Agitated",
@@ -15,39 +15,34 @@
     "Ambulating",
     "Anxious",
     "Breath sounds",
-    "Broset violence checklist - irritability",
     "Chest pain",
     "Cognitive status",
     "Confusion",
     "Dehydration",
     "Dizziness",
     "Edema",
+    "Emesis color",
     "Fall risk assessment",
     "Fall risk identification",
     "Fever",
     "Headache",
     "Hypertension",
     "Insomnia",
-    "Mean arterial pressure (MAP) unit",
     "Mobility",
     "Nausea",
     "No pain",
     "Oxygen delivery device",
     "Oxygen flow rate",
     "Oxygen flow rate unit",
-    "Oxygen saturation",
     "Pain",
     "Patient safety",
     "Pitting edema",
-    "Respirations",
     "Respiratory Distress",
     "Respiratory interventions",
     "Severe pain",
     "Sleeping",
-    "Suprapubic tenderness",
     "Tachycardia",
     "Urinary symptoms",
-    "Urine appearance",
     "Urine odor",
     "Use of accessory muscles",
     "Vomiting",
@@ -59,6 +54,6 @@
     "distilled_from_bert": true,
     "pca_components": 1024
   },
-  "source_model_version": "nurse-nlp-v11",
+  "source_model_version": "nurse-nlp-v13",
   "telemetry_fingerprint": "e3b0c44298fc1c14"
 }
